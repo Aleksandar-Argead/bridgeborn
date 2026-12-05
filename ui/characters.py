@@ -4,20 +4,22 @@ The layout follows the select screen: a header, a list of hero cards, and a
 create action pinned to the bottom. Avatars are initials, not remote images.
 """
 
+from collections.abc import Awaitable, Callable
+
 import flet as ft
 
 from models import Character
 from ui.host import Host
-from ui.widgets import bind, notice
-
-SURFACE = "#0E0D0B"
-ON_SURFACE = "#F2EFE9"
-ON_SURFACE_VARIANT = "#A6A197"
-PRIMARY = "#C9A465"
-CONTAINER_LOW = "#151411"
-CONTAINER = "#1C1B17"
-OUTLINE = "#787368"
-OUTLINE_VARIANT = "#2C2A24"
+from ui.theme import (
+    CONTAINER,
+    CONTAINER_LOW,
+    ON_SURFACE,
+    ON_SURFACE_VARIANT,
+    OUTLINE,
+    OUTLINE_VARIANT,
+    PRIMARY,
+)
+from ui.widgets import notice
 
 
 class CharactersScreen:
@@ -35,7 +37,7 @@ class CharactersScreen:
             cards.append(
                 ft.TextButton(
                     content="Clear the unreadable save",
-                    on_click=bind(self.host.clear_session),
+                    on_click=self._clear_save,
                 )
             )
         if not characters and not self.load_error:
@@ -90,37 +92,7 @@ class CharactersScreen:
             border=ft.Border.only(bottom=ft.BorderSide(1, OUTLINE_VARIANT)),
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                controls=[
-                    ft.Row(
-                        spacing=8,
-                        controls=[
-                            ft.Container(
-                                width=32,
-                                height=32,
-                                alignment=ft.Alignment.CENTER,
-                                border_radius=8,
-                                bgcolor=CONTAINER,
-                                border=ft.Border.all(1, OUTLINE_VARIANT),
-                                content=ft.Icon(
-                                    ft.Icons.SHIELD_ROUNDED, size=18, color=PRIMARY
-                                ),
-                            ),
-                            ft.Text(
-                                "Bridgeborn",
-                                size=16,
-                                weight=ft.FontWeight.W_600,
-                                color=ON_SURFACE,
-                            ),
-                        ],
-                    ),
-                    ft.Container(
-                        padding=ft.Padding.symmetric(horizontal=10, vertical=4),
-                        border_radius=8,
-                        bgcolor=CONTAINER,
-                        border=ft.Border.all(1, OUTLINE_VARIANT),
-                        content=ft.Text(label, size=12, color=ON_SURFACE),
-                    ),
-                ],
+                controls=self._header_sides(label),
             ),
         )
 
@@ -162,55 +134,11 @@ class CharactersScreen:
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         vertical_alignment=ft.CrossAxisAlignment.START,
-                        controls=[
-                            ft.Row(
-                                spacing=12,
-                                controls=[
-                                    self._avatar(character.name, selected=selected),
-                                    ft.Column(
-                                        spacing=0,
-                                        controls=[
-                                            ft.Text(
-                                                character.name,
-                                                size=20,
-                                                weight=ft.FontWeight.W_600,
-                                                color=ON_SURFACE,
-                                            ),
-                                            ft.Text(
-                                                world, size=12, color=ON_SURFACE_VARIANT
-                                            ),
-                                        ],
-                                    ),
-                                ],
-                            ),
-                            ft.Row(
-                                spacing=4,
-                                controls=[
-                                    ft.Container(
-                                        padding=ft.Padding.symmetric(
-                                            horizontal=8, vertical=2
-                                        ),
-                                        border_radius=8,
-                                        bgcolor=CONTAINER,
-                                        border=ft.Border.all(1, OUTLINE_VARIANT),
-                                        content=ft.Text(
-                                            f"Lv {session.progress.level}",
-                                            size=12,
-                                            color=PRIMARY if selected else ON_SURFACE,
-                                        ),
-                                    ),
-                                    ft.IconButton(
-                                        icon=ft.Icons.DELETE_OUTLINE,
-                                        icon_size=18,
-                                        icon_color=ON_SURFACE_VARIANT,
-                                        tooltip=f"Delete {character.name}",
-                                        on_click=self._delete(character.id),
-                                    ),
-                                ],
-                            ),
-                        ],
+                        controls=self._hero_heading(
+                            character, world, selected=selected
+                        ),
                     ),
-                    ft.Row(controls=[enter]),
+                    ft.Row(controls=self._enter_row(enter)),
                 ],
             ),
         )
@@ -237,46 +165,127 @@ class CharactersScreen:
             padding=ft.Padding.symmetric(horizontal=16, vertical=12),
             bgcolor=CONTAINER_LOW,
             border=ft.Border.only(top=ft.BorderSide(1, OUTLINE_VARIANT)),
-            content=ft.Row(
-                controls=[
-                    ft.OutlinedButton(
-                        height=44,
-                        expand=True,
-                        style=ft.ButtonStyle(
-                            color=ON_SURFACE,
-                            side=ft.BorderSide(1, OUTLINE_VARIANT),
-                            bgcolor=CONTAINER,
-                            shape=ft.RoundedRectangleBorder(radius=8),
-                        ),
-                        content=ft.Row(
-                            alignment=ft.MainAxisAlignment.CENTER,
-                            spacing=6,
-                            controls=[
-                                ft.Icon(ft.Icons.ADD, size=18, color=PRIMARY),
-                                ft.Text(
-                                    "Create New Character",
-                                    size=14,
-                                    weight=ft.FontWeight.W_600,
-                                ),
-                            ],
-                        ),
-                        on_click=bind(self.open_new),
-                    )
-                ]
-            ),
+            content=ft.Row(controls=self._create_row()),
         )
+
+    def _header_sides(self, label: str) -> list[ft.Control]:
+        mark: list[ft.Control] = [
+            ft.Container(
+                width=32,
+                height=32,
+                alignment=ft.Alignment.CENTER,
+                border_radius=8,
+                bgcolor=CONTAINER,
+                border=ft.Border.all(1, OUTLINE_VARIANT),
+                content=ft.Icon(ft.Icons.SHIELD_ROUNDED, size=18, color=PRIMARY),
+            ),
+            ft.Text(
+                "Bridgeborn",
+                size=16,
+                weight=ft.FontWeight.W_600,
+                color=ON_SURFACE,
+            ),
+        ]
+        sides: list[ft.Control] = [
+            ft.Row(spacing=8, controls=mark),
+            ft.Container(
+                padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+                border_radius=8,
+                bgcolor=CONTAINER,
+                border=ft.Border.all(1, OUTLINE_VARIANT),
+                content=ft.Text(label, size=12, color=ON_SURFACE),
+            ),
+        ]
+        return sides
+
+    def _hero_heading(
+        self, character: Character, world: str, *, selected: bool
+    ) -> list[ft.Control]:
+        session = character.session
+        identity: list[ft.Control] = [
+            self._avatar(character.name, selected=selected),
+            ft.Column(
+                spacing=0,
+                controls=[
+                    ft.Text(
+                        character.name,
+                        size=20,
+                        weight=ft.FontWeight.W_600,
+                        color=ON_SURFACE,
+                    ),
+                    ft.Text(world, size=12, color=ON_SURFACE_VARIANT),
+                ],
+            ),
+        ]
+        level: list[ft.Control] = [
+            ft.Container(
+                padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                border_radius=8,
+                bgcolor=CONTAINER,
+                border=ft.Border.all(1, OUTLINE_VARIANT),
+                content=ft.Text(
+                    f"Lv {session.progress.level}",
+                    size=12,
+                    color=PRIMARY if selected else ON_SURFACE,
+                ),
+            ),
+            ft.IconButton(
+                icon=ft.Icons.DELETE_OUTLINE,
+                icon_size=18,
+                icon_color=ON_SURFACE_VARIANT,
+                tooltip=f"Delete {character.name}",
+                on_click=self._delete(character.id),
+            ),
+        ]
+        return [
+            ft.Row(spacing=12, controls=identity),
+            ft.Row(spacing=4, controls=level),
+        ]
+
+    def _enter_row(self, enter: ft.OutlinedButton) -> list[ft.Control]:
+        return [enter]
+
+    def _create_row(self) -> list[ft.Control]:
+        return [
+            ft.OutlinedButton(
+                height=44,
+                expand=True,
+                style=ft.ButtonStyle(
+                    color=ON_SURFACE,
+                    side=ft.BorderSide(1, OUTLINE_VARIANT),
+                    bgcolor=CONTAINER,
+                    shape=ft.RoundedRectangleBorder(radius=8),
+                ),
+                content=ft.Row(
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    spacing=6,
+                    controls=[
+                        ft.Icon(ft.Icons.ADD, size=18, color=PRIMARY),
+                        ft.Text(
+                            "Create New Character",
+                            size=14,
+                            weight=ft.FontWeight.W_600,
+                        ),
+                    ],
+                ),
+                on_click=self.open_new,
+            )
+        ]
 
     async def open_new(self) -> None:
         await self.host.go("/characters/new")
 
-    def _open(self, character_id: str):
-        async def open_character(_: ft.ControlEvent) -> None:
+    async def _clear_save(self) -> None:
+        await self.host.clear_session()
+
+    def _open(self, character_id: str) -> Callable[[], Awaitable[None]]:
+        async def open_character() -> None:
             await self.host.go(f"/characters/{character_id}")
 
         return open_character
 
-    def _delete(self, character_id: str):
-        async def confirm(_: ft.ControlEvent) -> None:
+    def _delete(self, character_id: str) -> Callable[[], Awaitable[None]]:
+        async def confirm() -> None:
             self.host.confirm_delete(character_id)
 
         return confirm

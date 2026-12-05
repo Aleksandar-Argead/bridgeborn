@@ -27,6 +27,7 @@ from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
+from ui.theme import SURFACE
 from ui.zones import ZoneScreen, ZonesScreen
 
 PHONE_WIDTH = 480
@@ -336,7 +337,7 @@ class Bridgeborn:
             route=route,
             padding=0 if own_chrome else 16,
             scroll=None if own_chrome else ft.ScrollMode.AUTO,
-            bgcolor="#0E0D0B" if route == "/characters" else None,
+            bgcolor=SURFACE if route == "/characters" else None,
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             appbar=None
             if own_chrome

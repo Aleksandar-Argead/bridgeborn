@@ -57,6 +57,7 @@ bridgeborn/
 ├── state.py # Player state in local storage (level, XP, completed quests)
 ├── ui/
 │   ├── host.py # What a screen may ask the shell (go, save, toast)
+│   ├── theme.py # Shared dark palette
 │   ├── widgets.py # Shared mobile-first layout helpers
 │   ├── start.py # Profile screen
 │   ├── zones.py # Zones screen and one zone screen
