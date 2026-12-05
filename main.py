@@ -79,6 +79,7 @@ class Bridgeborn:
 
     async def start(self) -> None:
         self._configure_page()
+        await self.store.attach(self.page)
         try:
             self.roster = await self.store.load()
         except SessionReadError as exc:

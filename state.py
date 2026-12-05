@@ -8,7 +8,13 @@ clear() would wipe every Flet app for this user.
 An older build saved one session under `bridgeborn.session`. Loading still
 reads that key and turns it into the first character, so a refresh does not
 drop a world that was saved before characters existed.
+
+`SharedPreferences` is a page service. Calling `get` before the client has
+mounted that service waits ten seconds and then raises. `attach` registers it
+and yields, so the mount message goes out before the first read.
 """
+
+import asyncio
 
 import flet as ft
 from pydantic import ValidationError
@@ -30,6 +36,16 @@ class SessionWriteError(Exception):
 class SessionStore:
     def __init__(self, preferences: ft.SharedPreferences | None = None) -> None:
         self._preferences = preferences or ft.SharedPreferences()
+
+    async def attach(self, page: ft.Page) -> None:
+        """Register the store with this page, then let that registration flush."""
+
+        if not isinstance(self._preferences, ft.SharedPreferences):
+            return
+        if self._preferences.page is None:
+            page._services.register_service(self._preferences)
+        page.update()
+        await asyncio.sleep(0)
 
     async def load(self) -> Roster:
         raw = await self._preferences.get(ROSTER_KEY)
