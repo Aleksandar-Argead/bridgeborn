@@ -1,16 +1,16 @@
 # Work log
 
-Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D8.
+Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D10.
 
 ## About your build
 
-| | |
-|---|---|
-| Stack you built in | Python + Flet |
-| Interface (API, CLI, UI, other) | UI, Flet web, mobile-first |
-| Coding agent(s) and model(s) | Delta, Grok 4.7 |
-| LLM used in the agent feature | Grok, structured output, called from the client |
-| Extensions built, if any | None yet |
+|                                 |                                                        |
+| ------------------------------- | ------------------------------------------------------ |
+| Stack you built in              | Python + Flet                                          |
+| Interface (API, CLI, UI, other) | UI, Flet web plus native iOS and Android, mobile-first |
+| Coding agent(s) and model(s)    | Delta, Grok 4.7                                        |
+| LLM used in the agent feature   | Grok, structured output, called from the client        |
+| Extensions built, if any        | None yet                                               |
 
 ## Decisions
 
@@ -21,3 +21,5 @@ Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log 
 - [D5](D5.md). Ship one mini-game, keep the set expandable
 - [D6](D6.md). First miniboss is multiple choice
 - [D7](D7.md). Fixed XP, and a zone opens only inside its level band
+- [D8](D8.md). One Flet app for web, iOS, and Android
+- [D9](D9.md). Navigate with Flet's view stack

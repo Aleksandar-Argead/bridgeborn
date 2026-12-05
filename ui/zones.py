@@ -1,122 +1,202 @@
 """Zone list and the questlines inside one zone."""
 
-from collections.abc import Awaitable, Callable
-
 import flet as ft
 
+from generator import GenerationError, generate_world
 from models import Session, Zone
-from ui.widgets import Action, bind, body, card, heading, notice, primary_button, screen, text_button
+from ui.host import Host
+from ui.widgets import (
+    bind,
+    body,
+    card,
+    heading,
+    notice,
+    primary_button,
+    screen,
+    text_button,
+)
 
-OpenZone = Callable[[str], Awaitable[None]]
-OpenQuestline = Callable[[str], Awaitable[None]]
 
+class ZonesScreen:
+    def __init__(self, host: Host) -> None:
+        self.host = host
+        self.status: str | None = None
+        self.error: str | None = None
+        self.generating = False
 
-def build_zones(
-    session: Session,
-    status: str | None,
-    error: str | None,
-    generating: bool,
-    on_generate: Action,
-    on_open_zone: OpenZone,
-    on_edit_profile: Action,
-    on_clear: Action,
-) -> ft.Control:
-    profile = session.profile
-    progress = session.progress
-    controls: list[ft.Control] = [
-        heading(session.world.title if session.world else "The road ahead"),
-        body(
-            f"Level {progress.level} · {progress.xp} XP · "
-            f"{session.xp_to_next_level()} XP to the next level"
-        ),
-        body(
-            f"From {profile.domain} toward {profile.goal}. "
-            f"Skills: {', '.join(profile.skills)}.",
-            muted=True,
-        ),
-    ]
-    if status:
-        controls.append(body(status))
-    if error:
-        controls.append(notice(error))
+    def build(self) -> ft.Control:
+        session = self.host.session
+        if session is None:
+            return screen(body("No profile yet."))
+        profile = session.profile
+        progress = session.progress
+        controls: list[ft.Control] = [
+            heading(session.world.title if session.world else "The road ahead"),
+            body(
+                f"Level {progress.level} · {progress.xp} XP · "
+                f"{session.xp_to_next_level()} XP to the next level"
+            ),
+            body(
+                f"From {profile.domain} toward {profile.goal}. "
+                f"Skills: {', '.join(profile.skills)}.",
+                muted=True,
+            ),
+        ]
+        if self.status:
+            controls.append(body(self.status))
+        if self.error:
+            controls.append(notice(self.error))
 
-    if session.world is None:
-        controls.append(
-            body("No zones yet. Generation asks Grok for a world and stops if that call fails.")
-        )
-        controls.append(
-            primary_button(
-                "Generate world",
-                bind(on_generate),
-                disabled=generating,
+        if session.world is None:
+            controls.append(
+                body(
+                    "No zones yet. Generation asks Grok for a world and stops if that call fails."
+                )
             )
-        )
-    else:
-        for zone in session.world.zones:
-            controls.append(_zone_card(zone, progress.level, on_open_zone))
-
-    controls.append(text_button("Edit profile", bind(on_edit_profile)))
-    controls.append(text_button("Start over", bind(on_clear)))
-    return screen(*controls)
-
-
-def build_zone_detail(
-    session: Session,
-    zone: Zone,
-    on_open_questline: OpenQuestline,
-    on_back: Action,
-) -> ft.Control:
-    controls: list[ft.Control] = [
-        heading(zone.name),
-        body(zone.description),
-        body(
-            f"Level {zone.min_level}–{zone.max_level}",
-            muted=True,
-        ),
-    ]
-    if not zone.allows(session.progress.level):
-        controls.append(
-            notice(
-                f"Your level is {session.progress.level}. "
-                f"This zone opens from {zone.min_level} to {zone.max_level}."
+            controls.append(
+                primary_button(
+                    "Generate world",
+                    bind(self.generate),
+                    disabled=self.generating,
+                )
             )
+        else:
+            for zone in session.world.zones:
+                controls.append(self._zone_card(zone, progress.level))
+
+        controls.append(text_button("Edit profile", bind(self._edit_profile)))
+        controls.append(text_button("Start over", bind(self.host.confirm_clear)))
+        return screen(*controls)
+
+    async def generate(self) -> None:
+        session = self.host.session
+        if session is None or session.world is not None or self.generating:
+            return
+        self.generating = True
+        self.status = "Asking Grok…"
+        self.error = None
+        self.host.refresh()
+        try:
+            world = await generate_world(session.profile)
+        except GenerationError as exc:
+            self.error = str(exc)
+        else:
+            session.world = world
+            if not await self.host.save_session():
+                session.world = None
+                self.error = "The world came back, but this device did not save it."
+        finally:
+            self.generating = False
+            self.status = None
+        self.host.refresh()
+
+    async def open_zone(self, zone_id: str) -> None:
+        session = self.host.session
+        if session is None or session.world is None:
+            self.host.refresh()
+            return
+        try:
+            zone = session.find_zone(zone_id)
+        except KeyError:
+            self.host.toast("That zone is not in this world.")
+            return
+        if not zone.allows(session.progress.level):
+            self.host.toast(f"{zone.name} is outside your level.")
+            return
+        await self.host.go(f"/zone/{zone_id}")
+
+    async def _edit_profile(self) -> None:
+        await self.host.go("/profile")
+
+    def _zone_card(self, zone: Zone, level: int) -> ft.Control:
+        open_ok = zone.allows(level)
+        status = (
+            f"{len(zone.questlines)} questlines"
+            if open_ok
+            else f"Locked · level {zone.min_level}–{zone.max_level}"
         )
-    for questline in zone.questlines:
-        done = questline.id in session.progress.completed_questline_ids
-        status = "Cleared" if done else "Open"
 
-        async def open_questline(_: ft.ControlEvent, questline_id: str = questline.id) -> None:
-            await on_open_questline(questline_id)
+        async def open_zone(_: ft.ControlEvent) -> None:
+            await self.open_zone(zone.id)
 
-        controls.append(
-            card(
-                ft.Text(questline.title, size=20, weight=ft.FontWeight.W_600),
-                body(questline.summary),
-                body(status, muted=True),
-                on_click=open_questline if zone.allows(session.progress.level) else None,
+        tile = card(
+            ft.Text(zone.name, size=20, weight=ft.FontWeight.W_600),
+            body(zone.description),
+            body(f"Level {zone.min_level}–{zone.max_level} · {status}", muted=True),
+            on_click=open_zone if open_ok else None,
+        )
+        if not open_ok:
+            tile.opacity = 0.55
+        return tile
+
+
+class ZoneScreen:
+    def __init__(self, host: Host, zone_id: str) -> None:
+        self.host = host
+        self.zone_id = zone_id
+
+    def build(self) -> ft.Control:
+        found = self._zone()
+        if found is None:
+            return screen(body("That zone is not in this world."))
+        session, zone = found
+        controls: list[ft.Control] = [
+            heading(zone.name),
+            body(zone.description),
+            body(f"Level {zone.min_level}–{zone.max_level}", muted=True),
+        ]
+        if not zone.allows(session.progress.level):
+            controls.append(
+                notice(
+                    f"Your level is {session.progress.level}. "
+                    f"This zone opens from {zone.min_level} to {zone.max_level}."
+                )
             )
-        )
-    controls.append(text_button("Back to zones", bind(on_back)))
-    return screen(*controls)
+        for questline in zone.questlines:
+            done = questline.id in session.progress.completed_questline_ids
+            status = "Cleared" if done else "Open"
 
+            async def open_questline(
+                _: ft.ControlEvent, questline_id: str = questline.id
+            ) -> None:
+                await self.open_questline(questline_id)
 
-def _zone_card(zone: Zone, level: int, on_open_zone: OpenZone) -> ft.Control:
-    open_ok = zone.allows(level)
-    status = (
-        f"{len(zone.questlines)} questlines"
-        if open_ok
-        else f"Locked · level {zone.min_level}–{zone.max_level}"
-    )
+            controls.append(
+                card(
+                    ft.Text(questline.title, size=20, weight=ft.FontWeight.W_600),
+                    body(questline.summary),
+                    body(status, muted=True),
+                    on_click=open_questline
+                    if zone.allows(session.progress.level)
+                    else None,
+                )
+            )
+        controls.append(text_button("Back to zones", bind(self._back)))
+        return screen(*controls)
 
-    async def open_zone(_: ft.ControlEvent) -> None:
-        await on_open_zone(zone.id)
+    async def open_questline(self, questline_id: str) -> None:
+        session = self.host.session
+        if session is None or session.world is None:
+            self.host.show(ZonesScreen(self.host))
+            return
+        try:
+            zone, _ = session.find_questline(questline_id)
+        except KeyError:
+            self.host.toast("That questline is not in this world.")
+            return
+        if not zone.allows(session.progress.level):
+            self.host.toast(f"{zone.name} is outside your level.")
+            return
+        await self.host.go(f"/zone/{zone.id}/{questline_id}")
 
-    tile = card(
-        ft.Text(zone.name, size=20, weight=ft.FontWeight.W_600),
-        body(zone.description),
-        body(f"Level {zone.min_level}–{zone.max_level} · {status}", muted=True),
-        on_click=open_zone if open_ok else None,
-    )
-    if not open_ok:
-        tile.opacity = 0.55
-    return tile
+    async def _back(self) -> None:
+        await self.host.go("/")
+
+    def _zone(self) -> tuple[Session, Zone] | None:
+        session = self.host.session
+        if session is None or session.world is None:
+            return None
+        try:
+            return session, session.find_zone(self.zone_id)
+        except KeyError:
+            return None

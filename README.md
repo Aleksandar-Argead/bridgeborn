@@ -1,4 +1,4 @@
-# Go beyond your stack  
+# Go beyond your stack
 
 **Build learning paths in an unfamiliar stack**
 
@@ -8,7 +8,7 @@ Questions go to the [#hackathon-2026](https://proxify.slack.com/archives/C0CM264
 
 ## Running Bridgeborn
 
-Stack: Python + Flet, mobile-first web UI. Requires Python 3.15 and [uv](https://docs.astral.sh/uv/).
+Stack: Python + Flet, one mobile-first UI for the browser, iOS, and Android. Requires Python 3.15 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
@@ -18,6 +18,17 @@ uv run python main.py
 The app opens in a browser at `http://localhost:8550`. Profile, world, and progress are stored in that browser's local storage. World generation is not connected yet: the zones screen reports the failure instead of inventing a world. When generation is connected it will read `XAI_API_KEY` from the environment. Do not commit that key.
 
 `uv run flet run --web main.py` is the same app with hot reload. The first `flet` command installs the CLI.
+
+On a phone the same `main.py` is the native app. A connected device or simulator, plus Xcode for iOS or the Android SDK for Android, is required:
+
+```bash
+uv run flet run --ios main.py
+uv run flet run --android main.py
+uv run flet build apk
+uv run flet build ipa
+```
+
+A packaged build sets `FLET_PLATFORM`, so the process uses the native view instead of opening a browser. Session data then lives in the app's own preferences, not in a browser. Bundle id is `dev.bridgeborn.app`.
 
 ## Your distance and stacks
 
@@ -42,13 +53,13 @@ You need git and a coding agent signed in with your own account.
 
 All five core capabilities must be shown working on screen in your demo.
 
-| Capability | It must |
-|---|---|
-| Skill profile | Store skills, levels, experience and goal (a role, a project or a new stack) of users. |
-| Gap analysis | List the skills missing for the goal, starting from the skill graph. Additional skills can be added or removed. |
-| Learning path | Show the path to achieve the missing skills. |
-| Progress check | Tell when a step is done, what comes next, and what happens if the path changes. |
-| Agent feature | Show how the use of LLM/agent changes the experience. |
+| Capability     | It must                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------- |
+| Skill profile  | Store skills, levels, experience and goal (a role, a project or a new stack) of users.                          |
+| Gap analysis   | List the skills missing for the goal, starting from the skill graph. Additional skills can be added or removed. |
+| Learning path  | Show the path to achieve the missing skills.                                                                    |
+| Progress check | Tell when a step is done, what comes next, and what happens if the path changes.                                |
+| Agent feature  | Show how the use of LLM/agent changes the experience.                                                           |
 
 Judges score every entry the same way. Your video must show the five core capabilities working. Then we score how idiomatic your code is in the stack you built in, and how well your agent feature works, including when an LLM call fails.
 
@@ -63,15 +74,15 @@ Done with the five core capabilities? Go further with features of your own, and 
 
 ## Submission checklist
 
-| Item | What we need |
-|---|---|
-| Repository | A link to your code in your own public repository. |
-| README | Names the stack you built in and explains how to run the service locally. |
-| Stack | The stack you built in, entered in the submission form. |
-| Demo video | Up to 3 minutes, screen recording only. All five core capabilities running on screen. Host it anywhere (YouTube, Vimeo, Loom) and send the link. |
-| Decision log | Your main decisions and why you made them. Use the template, keep it under 200 lines, and be kind to the humans that will read it. |
-| Agent files | Your agent configuration as it lives in your repo (for example AGENTS.md, hooks, plugins, a `.claude` folder), plus any session logs your tool keeps. There's no set format. Remove paths, emails and account IDs from your logs before you submit. |
-| Git history | Keep it as it is: don't squash, rebase or force-push. |
+| Item         | What we need                                                                                                                                                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repository   | A link to your code in your own public repository.                                                                                                                                                                                                  |
+| README       | Names the stack you built in and explains how to run the service locally.                                                                                                                                                                           |
+| Stack        | The stack you built in, entered in the submission form.                                                                                                                                                                                             |
+| Demo video   | Up to 3 minutes, screen recording only. All five core capabilities running on screen. Host it anywhere (YouTube, Vimeo, Loom) and send the link.                                                                                                    |
+| Decision log | Your main decisions and why you made them. Use the template, keep it under 200 lines, and be kind to the humans that will read it.                                                                                                                  |
+| Agent files  | Your agent configuration as it lives in your repo (for example AGENTS.md, hooks, plugins, a `.claude` folder), plus any session logs your tool keeps. There's no set format. Remove paths, emails and account IDs from your logs before you submit. |
+| Git history  | Keep it as it is: don't squash, rebase or force-push.                                                                                                                                                                                               |
 
 If your tool keeps no session logs, you can still submit your solution. The downside is that your agentic engineering practice will not be reviewed.
 

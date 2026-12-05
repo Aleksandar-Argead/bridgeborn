@@ -5,16 +5,16 @@
 Bridgeborn is a mobile-first RPG-style learning game for developers.  
 Players enter their current skills, domain, and goal. The app generates zones and questlines that teach the target stack/domain through Warcraft-style text dialogs and miniboss mini-games.
 
-**Stack**: Python + Flet (web, mobile-first)  
+**Stack**: Python + Flet (web, iOS, and Android, mobile-first)  
 **LLM**: Grok (structured output, called from the client)  
-**Persistence**: Browser local storage so profile, world, and progress survive refresh and close  
-**Target**: Flet web app, mobile-first layout
+**Persistence**: Shared preferences. Browser local storage on web, app preferences on iOS and Android.  
+**Target**: Flet web app plus native iOS and Android, mobile-first layout
 
 ## Core Rules for Agents
 
 - Keep everything client-side. No FastAPI, no backend, no database.
 - Mobile-first. Design and implement for small screens first.
-- Persist player profile, generated world, and progress in local storage. Do not add a server, file database, or SQLite unless explicitly asked.
+- Persist player profile, generated world, and progress in shared preferences (local storage on web). Do not add a server, file database, or SQLite unless explicitly asked.
 - Start with one mini-game type. Build the system so more types can be added later in the hackathon if the core loop is done and time remains.
 - Pure text dialogs only. No NPC portraits or heavy assets.
 - Prefer clear, readable code over clever abstractions.
@@ -34,7 +34,7 @@ Players enter their current skills, domain, and goal. The app generates zones an
 - 3–4 questlines total
 - Each questline: 2–3 teaching dialogs + 1 miniboss
 - One working mini-game type first; add more only after the core loop works, if hackathon time remains
-- Mobile-first Flet web UI
+- Mobile-first Flet UI, also built for iOS and Android
 - Progress persisted in local storage
 - Familiarity anchors in teaching text when relevant
 
@@ -56,12 +56,13 @@ bridgeborn/
 ├── generator.py # LLM prompt + Grok call + parsing
 ├── state.py # Player state in local storage (level, XP, completed quests)
 ├── ui/
-│ ├── widgets.py # Shared mobile-first layout helpers
-│ ├── start.py # Input screen
-│ ├── zones.py # Zone list / selection
-│ ├── questline.py # Questline overview
-│ ├── dialog.py # Teaching dialog screen
-│ └── miniboss.py # Mini-game screen
+│   ├── host.py # What a screen may ask the shell (go, save, toast)
+│   ├── widgets.py # Shared mobile-first layout helpers
+│   ├── start.py # Profile screen
+│   ├── zones.py # Zones screen and one zone screen
+│   ├── questline.py # Questline screen
+│   ├── dialog.py # Teaching dialog screen
+│   └── miniboss.py # Miniboss screen
 └── assets/ # Minimal (icons only if needed)
 
 ```
