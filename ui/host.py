@@ -22,6 +22,7 @@ class OnboardingDraft:
     domain: str = ""
     goal: str = ""
     name: str = ""
+    avatar: str | None = None
     error: str | None = None
 
     def clear(self) -> None:
@@ -29,6 +30,7 @@ class OnboardingDraft:
         self.domain = ""
         self.goal = ""
         self.name = ""
+        self.avatar = None
         self.error = None
 
 

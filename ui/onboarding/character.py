@@ -1,7 +1,12 @@
 """Character. Fourth onboarding screen."""
 
+import asyncio
+import base64
+import urllib.request
+
 import flet as ft
 
+from models import portrait_url
 from ui.host import Host
 from ui.onboarding.parts import (
     GOAL,
@@ -14,7 +19,7 @@ from ui.onboarding.parts import (
     step_header,
     zone_preview,
 )
-from ui.theme import ON_SURFACE_VARIANT
+from ui.theme import ON_SURFACE_VARIANT, PRIMARY
 
 
 class CharacterScreen:
@@ -31,6 +36,7 @@ class CharacterScreen:
                 "Name your hero",
                 "This character keeps this world. The others stay their own.",
             ),
+            self._portrait(),
             answer_field(
                 "Hero name",
                 "Ada",
@@ -40,7 +46,7 @@ class CharacterScreen:
             ),
             zone_preview(draft.skills, draft.goal),
             ft.Text(
-                "Saved on this device. No account.",
+                "A portrait is generated from the name and saved with the character.",
                 size=12,
                 color=ON_SURFACE_VARIANT,
                 text_align=ft.TextAlign.CENTER,
@@ -69,6 +75,22 @@ class CharacterScreen:
             ],
         )
 
+    def _portrait(self) -> ft.Control:
+        return ft.Container(
+            width=96,
+            height=96,
+            border_radius=48,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+            border=ft.Border.all(1, PRIMARY),
+            alignment=ft.Alignment.CENTER,
+            content=ft.Image(
+                src=portrait_url(self.host.draft.name),
+                width=96,
+                height=96,
+                fit=ft.BoxFit.COVER,
+            ),
+        )
+
     def _set_name(self, value: str) -> None:
         self.host.draft.name = value
 
@@ -82,9 +104,25 @@ class CharacterScreen:
             draft.error = "Name this character."
             self.host.refresh()
             return
+        try:
+            draft.avatar = await asyncio.to_thread(_portrait_data, draft.name)
+        except OSError, urllib.error.URLError:
+            draft.error = "The portrait could not be fetched. Try again."
+            self.host.refresh()
+            return
         message = await save_character(
             self.host, draft.name, draft.skills, draft.domain, draft.goal
         )
         if message:
             draft.error = message
             self.host.refresh()
+
+
+def _portrait_data(name: str) -> str:
+    request = urllib.request.Request(
+        portrait_url(name), headers={"User-Agent": "Bridgeborn"}
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        data = response.read()
+    encoded = base64.b64encode(data).decode("ascii")
+    return f"data:image/svg+xml;base64,{encoded}"

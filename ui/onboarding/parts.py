@@ -275,7 +275,7 @@ async def save_character(
         profile = PlayerProfile(skills=skills, domain=draft.domain, goal=draft.goal)
     except ValidationError:
         return "That profile is missing something. Check the fields."
-    host.roster.add(draft.name, profile)
+    host.roster.add(draft.name, profile, draft.avatar)
     if not await host.save_session():
         host.roster.remove(host.roster.active_id or "")
         return "This device did not save the character."

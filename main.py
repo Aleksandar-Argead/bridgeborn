@@ -17,6 +17,7 @@ import os
 
 import flet as ft
 from flet.utils.platform_utils import is_embedded
+from ui.forge import ForgeScreen
 
 from models import Roster, Session
 from state import SessionReadError, SessionStore, SessionWriteError
@@ -232,8 +233,13 @@ class Bridgeborn:
         if leaf == "profile":
             stack.append((f"{home}/profile", StartScreen(self), True))
             return stack
-        stack.append((home, ZonesScreen(self), True))
-        if leaf == "character" or self.session is None:
+        home_screen: Screen
+        if self.session is None or self.session.world is None:
+            home_screen = ForgeScreen(self)
+        else:
+            home_screen = ZonesScreen(self)
+        stack.append((home, home_screen, True))
+        if leaf == "character" or self.session is None or self.session.world is None:
             return stack
 
         if zone_id is None:
@@ -345,7 +351,10 @@ class Bridgeborn:
         return None
 
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
-        own_chrome = route in {"/", "/characters"} or route.startswith("/onboarding")
+        forging = isinstance(screen, ForgeScreen)
+        own_chrome = (
+            route in {"/", "/characters"} or route.startswith("/onboarding") or forging
+        )
         frame = ft.Container(content=screen.build(), expand=own_chrome)
         self._frames.append(frame)
         self.frame = frame
@@ -355,7 +364,9 @@ class Bridgeborn:
         # Onboarding owns its footer, so the bottom inset would leave a gap under it.
         body = ft.SafeArea(
             expand=own_chrome,
-            avoid_intrusions_bottom=not route.startswith("/onboarding"),
+            avoid_intrusions_bottom=not (
+                route.startswith("/onboarding") or isinstance(screen, ForgeScreen)
+            ),
             content=frame,
         )
         if route == "/":

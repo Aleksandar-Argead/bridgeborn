@@ -9,6 +9,7 @@ from tests.test_models import _session
 from tests.test_state import MemoryPreferences
 from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
+from ui.forge import ForgeScreen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
 from ui.onboarding import StackScreen
@@ -73,7 +74,7 @@ def test_new_player_profile_is_saved_and_restored() -> None:
     assert app.session.profile.skills == ["Go", "Rust"]
     assert app.roster.active() is not None
     assert app.roster.active().name == "Ada"  # type: ignore[union-attr]
-    assert isinstance(app.screen, ZonesScreen)
+    assert isinstance(app.screen, ForgeScreen)
 
     restored, _ = _app(preferences=preferences)
     asyncio.run(restored.start())
@@ -85,7 +86,7 @@ def test_new_player_profile_is_saved_and_restored() -> None:
     assert restored.session is not None
     assert restored.session.profile.goal == "learn Flet"
     assert restored.level_text.value == "Lv 1"
-    assert isinstance(restored.screen, ZonesScreen)
+    assert isinstance(restored.screen, ForgeScreen)
 
 
 def test_two_characters_keep_separate_worlds() -> None:
@@ -141,16 +142,17 @@ def test_generate_without_a_key_stays_on_the_zones_screen(
     asyncio.run(app.screen.enter())
     assert isinstance(app.screen, StackScreen)
     asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
-    assert isinstance(app.screen, ZonesScreen)
+    assert isinstance(app.screen, ForgeScreen)
 
     asyncio.run(app.screen.generate())
 
-    assert isinstance(app.screen, ZonesScreen)
+    assert isinstance(app.screen, ForgeScreen)
     assert app.session is not None
     assert app.session.world is None
     assert app.screen.error is not None
     assert "XAI_API_KEY" in app.screen.error
     assert app.screen.generating is False
+    assert app.screen.done == -1
 
 
 def test_questline_loop_grants_xp_once_and_reloads() -> None:

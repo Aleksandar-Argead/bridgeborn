@@ -1,7 +1,7 @@
 """Character select. Each hero keeps a world of their own.
 
 The layout follows the select screen: a header, a list of hero cards, and a
-create action pinned to the bottom. Avatars are initials, not remote images.
+create action pinned to the bottom. Each card shows the saved portrait.
 """
 
 from collections.abc import Awaitable, Callable
@@ -143,20 +143,18 @@ class CharactersScreen:
             ),
         )
 
-    def _avatar(self, name: str, *, selected: bool) -> ft.Control:
-        initial = name.strip()[:1].upper() or "?"
+    def _avatar(self, character: Character, *, selected: bool) -> ft.Control:
         return ft.Container(
             width=48,
             height=48,
-            alignment=ft.Alignment.CENTER,
             border_radius=24,
-            bgcolor=CONTAINER,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
             border=ft.Border.all(1, PRIMARY if selected else OUTLINE_VARIANT),
-            content=ft.Text(
-                initial,
-                size=18,
-                weight=ft.FontWeight.W_600,
-                color=PRIMARY if selected else ON_SURFACE,
+            content=ft.Image(
+                src=character.portrait(),
+                width=48,
+                height=48,
+                fit=ft.BoxFit.COVER,
             ),
         )
 
@@ -203,7 +201,7 @@ class CharactersScreen:
     ) -> list[ft.Control]:
         session = character.session
         identity: list[ft.Control] = [
-            self._avatar(character.name, selected=selected),
+            self._avatar(character, selected=selected),
             ft.Column(
                 spacing=0,
                 controls=[

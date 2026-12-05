@@ -7,6 +7,7 @@ level sits inside that zone's range.
 
 import secrets
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing_extensions import Self
@@ -226,6 +227,17 @@ class Character(Model):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     session: Session
+    avatar: str | None = None
+
+    def portrait(self) -> str:
+        """The saved DiceBear portrait, or its URL if it was not fetched yet."""
+
+        return self.avatar or portrait_url(self.name)
+
+
+def portrait_url(name: str) -> str:
+    seed = quote(name.strip() or "hero")
+    return f"https://api.dicebear.com/11.x/lorelei/svg?seed={seed}"
 
 
 class Roster(Model):
@@ -254,7 +266,9 @@ class Roster(Model):
                 return character
         raise KeyError(character_id)
 
-    def add(self, name: str, profile: PlayerProfile) -> Character:
+    def add(
+        self, name: str, profile: PlayerProfile, avatar: str | None = None
+    ) -> Character:
         """Open a new character. Their world starts empty."""
         taken = {character.id for character in self.characters}
         character_id = secrets.token_hex(4)
@@ -264,6 +278,7 @@ class Roster(Model):
             id=character_id,
             name=name.strip(),
             session=Session(profile=profile),
+            avatar=avatar,
         )
         self.characters.append(character)
         self.active_id = character.id
