@@ -22,9 +22,19 @@ from models import Roster, Session
 from state import SessionReadError, SessionStore, SessionWriteError
 from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
-from ui.host import Screen
+from ui.host import OnboardingDraft, Screen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
+from ui.onboarding import (
+    CHARACTER,
+    DOMAIN,
+    GOAL,
+    STACK,
+    CharacterScreen,
+    DomainScreen,
+    GoalScreen,
+    StackScreen,
+)
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
 from ui.theme import SURFACE
@@ -52,6 +62,7 @@ class Bridgeborn:
         self.page = page
         self.store = store or SessionStore()
         self.roster = Roster()
+        self.draft = OnboardingDraft()
         self.screen: Screen | None = None
         self.load_error: str | None = None
         self.level_text = ft.Text("", size=14)
@@ -80,14 +91,15 @@ class Bridgeborn:
 
     async def start(self) -> None:
         self._configure_page()
-        await self.store.attach(self.page)
+        self.page.on_route_change = self.route_change
+        self.page.on_view_pop = self.view_pop
+        self.route_change()
+        await self.store.ready(self.page)
         try:
             self.roster = await self.store.load()
         except SessionReadError as exc:
             self.roster = Roster()
             self.load_error = str(exc)
-        self.page.on_route_change = self.route_change
-        self.page.on_view_pop = self.view_pop
         self.route_change()
 
     def play(self, suffix: str) -> str:
@@ -199,18 +211,12 @@ class Bridgeborn:
         if path == "/":
             return stack
         route = ft.TemplateRoute(path)
-        if route.match("/onboarding"):
-            self.roster.active_id = None
-            stack.append(("/onboarding", StartScreen(self, self.load_error), True))
-            return stack
+        if path == "/characters/new" or path.startswith("/onboarding"):
+            return self._onboarding(stack, STACK if path == "/characters/new" else path)
         characters = CharactersScreen(self, self.load_error)
         if route.match("/characters") or path.startswith("/characters/"):
             stack.append(("/characters", characters, True))
         if route.match("/characters"):
-            return stack
-        if route.match("/characters/new"):
-            self.roster.active_id = None
-            stack.append(("/characters/new", StartScreen(self), True))
             return stack
 
         character_id, zone_id, questline_id, dialog_index, leaf = self._parts(route)
@@ -320,15 +326,38 @@ class Bridgeborn:
             return route.character_id, route.zone_id, None, None, "zone"
         return None, None, None, None, None
 
+    def _onboarding(
+        self, stack: list[tuple[str, Screen, bool]], path: str
+    ) -> list[tuple[str, Screen, bool]] | None:
+        self.roster.active_id = None
+        screens = {
+            STACK: StackScreen,
+            DOMAIN: DomainScreen,
+            GOAL: GoalScreen,
+            CHARACTER: CharacterScreen,
+        }
+        if path not in screens:
+            return None
+        for route, screen in screens.items():
+            stack.append((route, screen(self, self.load_error), True))
+            if route == path:
+                return stack
+        return None
+
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
-        own_chrome = route in {"/", "/characters"}
+        own_chrome = route in {"/", "/characters"} or route.startswith("/onboarding")
         frame = ft.Container(content=screen.build(), expand=own_chrome)
         self._frames.append(frame)
         self.frame = frame
         level = ft.Text(self.level_text.value, size=14)
         if route == self._path():
             self.level_text = level
-        body = ft.SafeArea(content=frame)
+        # Onboarding owns its footer, so the bottom inset would leave a gap under it.
+        body = ft.SafeArea(
+            expand=own_chrome,
+            avoid_intrusions_bottom=not route.startswith("/onboarding"),
+            content=frame,
+        )
         if route == "/":
             body = ft.GestureDetector(
                 expand=True, on_tap=self._enter_lobby, content=body
@@ -337,7 +366,7 @@ class Bridgeborn:
             route=route,
             padding=0 if own_chrome else 16,
             scroll=None if own_chrome else ft.ScrollMode.AUTO,
-            bgcolor=SURFACE if route == "/characters" else None,
+            bgcolor=SURFACE if own_chrome and route != "/" else None,
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             appbar=None
             if own_chrome
@@ -391,7 +420,7 @@ class Bridgeborn:
 
     def _sync_chrome(self) -> None:
         self._fit_width()
-        quiet = {"/", "/characters", "/onboarding", "/characters/new"}
+        quiet = {"/", "/characters", STACK, DOMAIN, GOAL, CHARACTER}
         if self.session is None or self._path() in quiet:
             self.level_text.value = ""
             return

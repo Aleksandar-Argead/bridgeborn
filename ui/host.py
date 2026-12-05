@@ -6,11 +6,30 @@ character holds their own world and progress, and a screen only reads the
 character the current route opened.
 """
 
+from dataclasses import dataclass
 from typing import Protocol
 
 import flet as ft
 
 from models import Roster, Session
+
+
+@dataclass
+class OnboardingDraft:
+    """Answers collected across the four onboarding screens."""
+
+    skills: str = ""
+    domain: str = ""
+    goal: str = ""
+    name: str = ""
+    error: str | None = None
+
+    def clear(self) -> None:
+        self.skills = ""
+        self.domain = ""
+        self.goal = ""
+        self.name = ""
+        self.error = None
 
 
 class Screen(Protocol):
@@ -22,6 +41,7 @@ class Host(Protocol):
     page: ft.Page
     roster: Roster
     session: Session | None
+    draft: OnboardingDraft
 
     def play(self, suffix: str) -> str:
         """A route under the character this screen is playing, or onboarding if none."""

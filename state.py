@@ -9,9 +9,10 @@ An older build saved one session under `bridgeborn.session`. Loading still
 reads that key and turns it into the first character, so a refresh does not
 drop a world that was saved before characters existed.
 
-`SharedPreferences` is a page service. Calling `get` before the client has
-mounted that service waits ten seconds and then raises. `attach` registers it
-and yields, so the mount message goes out before the first read.
+`SharedPreferences` is a page service. The web client does not mount a service
+that arrives in the first page patch, so `get` waits ten seconds and raises.
+`ready` mounts it on a later update, after the page is already showing, and
+only then reads.
 """
 
 import asyncio
@@ -37,23 +38,24 @@ class SessionStore:
     def __init__(self, preferences: ft.SharedPreferences | None = None) -> None:
         self._preferences = preferences or ft.SharedPreferences()
 
-    async def attach(self, page: ft.Page) -> None:
-        """Register the store with this page, then let that registration flush."""
+    async def ready(self, page: ft.Page) -> None:
+        """Mount the store after the page is showing, then let that update leave."""
 
-        if not isinstance(self._preferences, ft.SharedPreferences):
+        preferences = self._preferences
+        if not isinstance(preferences, ft.SharedPreferences):
             return
-        if self._preferences.page is None:
-            page._services.register_service(self._preferences)
+        if preferences.parent is None:
+            page._services.register_service(preferences)
         page.update()
         await asyncio.sleep(0)
 
     async def load(self) -> Roster:
-        raw = await self._preferences.get(ROSTER_KEY)
+        raw = await self._read(ROSTER_KEY)
         if isinstance(raw, str) and raw != "":
             return self._roster(raw)
         if raw not in (None, ""):
             raise SessionReadError("Saved characters could not be read.")
-        legacy = await self._preferences.get(STORAGE_KEY)
+        legacy = await self._read(STORAGE_KEY)
         if legacy is None or legacy == "":
             return Roster()
         if not isinstance(legacy, str):
@@ -77,6 +79,12 @@ class SessionStore:
     async def clear(self) -> None:
         await self._preferences.remove(ROSTER_KEY)
         await self._preferences.remove(STORAGE_KEY)
+
+    async def _read(self, key: str) -> object:
+        try:
+            return await self._preferences.get(key)
+        except RuntimeError as exc:
+            raise SessionReadError("Saved characters could not be read.") from exc
 
     def _roster(self, raw: str) -> Roster:
         try:

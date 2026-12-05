@@ -11,6 +11,7 @@ from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
+from ui.onboarding import StackScreen
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
 from ui.zones import ZoneScreen, ZonesScreen
@@ -63,7 +64,7 @@ def test_new_player_profile_is_saved_and_restored() -> None:
     assert app.frame.width == PHONE_WIDTH
 
     asyncio.run(app.screen.enter())
-    assert isinstance(app.screen, StartScreen)
+    assert isinstance(app.screen, StackScreen)
     message = asyncio.run(
         app.screen.save_profile("Ada", " Go, Rust ", " services ", " learn Flet ")
     )
@@ -92,14 +93,14 @@ def test_two_characters_keep_separate_worlds() -> None:
     asyncio.run(app.start())
     assert isinstance(app.screen, LobbyScreen)
     asyncio.run(app.screen.enter())
-    assert isinstance(app.screen, StartScreen)
+    assert isinstance(app.screen, StackScreen)
     asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
     app.session.world = _session().world  # type: ignore[union-attr]
     asyncio.run(app.save_session())
     ada = app.roster.active().id  # type: ignore[union-attr]
 
     asyncio.run(app.go("/characters/new"))
-    assert isinstance(app.screen, StartScreen)
+    assert isinstance(app.screen, StackScreen)
     asyncio.run(app.screen.save_profile("Bea", "PHP", "Laravel", "learn Flet"))
     assert app.session is not None
     assert app.session.world is None
@@ -138,7 +139,7 @@ def test_generate_without_a_key_stays_on_the_zones_screen(
     asyncio.run(app.start())
     assert isinstance(app.screen, LobbyScreen)
     asyncio.run(app.screen.enter())
-    assert isinstance(app.screen, StartScreen)
+    assert isinstance(app.screen, StackScreen)
     asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
     assert isinstance(app.screen, ZonesScreen)
 

@@ -1,8 +1,9 @@
 from models import PlayerProfile, Roster, Session
 from tests.test_models import _session
 from ui.dialog import DialogScreen
-from ui.host import Host
+from ui.host import Host, OnboardingDraft
 from ui.miniboss import MinibossScreen
+from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
 from ui.zones import ZoneScreen, ZonesScreen
@@ -15,6 +16,7 @@ class _Host:
         if session is not None:
             character = self.roster.add(session.profile.skills[0], session.profile)
             character.session = session
+        self.draft = OnboardingDraft()
         self.toasts: list[str] = []
 
     def play(self, suffix: str) -> str:
@@ -52,6 +54,11 @@ def test_screens_build_without_a_page() -> None:
     host: Host = _Host(session)  # type: ignore[assignment]
     questline = session.world.zones[0].questlines[0]  # type: ignore[union-attr]
     assert StartScreen(_Host()).build() is not None  # type: ignore[arg-type]
+    host = _Host()  # type: ignore[arg-type]
+    assert StackScreen(host).build() is not None
+    assert DomainScreen(host).build() is not None
+    assert GoalScreen(host).build() is not None
+    assert CharacterScreen(host).build() is not None
     zones = ZonesScreen(host)
     assert zones.build() is not None
     zones.status = "Asking Grok…"

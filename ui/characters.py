@@ -273,7 +273,7 @@ class CharactersScreen:
         ]
 
     async def open_new(self) -> None:
-        await self.host.go("/characters/new")
+        await self.host.go("/onboarding")
 
     async def _clear_save(self) -> None:
         await self.host.clear_session()
