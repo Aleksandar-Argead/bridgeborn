@@ -5,6 +5,7 @@ and a new level every 100 XP. A zone can be entered only when the player's
 level sits inside that zone's range.
 """
 
+import secrets
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -217,3 +218,60 @@ class Session(Model):
 
 def parse_skill_list(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+class Character(Model):
+    """One player. The world, the quests, and the progress belong to them alone."""
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    session: Session
+
+
+class Roster(Model):
+    """Every character saved on this device, and which one is open."""
+
+    characters: list[Character] = Field(default_factory=list)
+    active_id: str | None = None
+
+    @model_validator(mode="after")
+    def ids_are_unique_and_active_is_listed(self) -> Self:
+        ids = [character.id for character in self.characters]
+        if len(ids) != len(set(ids)):
+            raise ValueError("character ids must be unique")
+        if self.active_id is not None and self.active_id not in ids:
+            self.active_id = None
+        return self
+
+    def active(self) -> Character | None:
+        if self.active_id is None:
+            return None
+        return self.find(self.active_id)
+
+    def find(self, character_id: str) -> Character:
+        for character in self.characters:
+            if character.id == character_id:
+                return character
+        raise KeyError(character_id)
+
+    def add(self, name: str, profile: PlayerProfile) -> Character:
+        """Open a new character. Their world starts empty."""
+        taken = {character.id for character in self.characters}
+        character_id = secrets.token_hex(4)
+        while character_id in taken:
+            character_id = secrets.token_hex(4)
+        character = Character(
+            id=character_id,
+            name=name.strip(),
+            session=Session(profile=profile),
+        )
+        self.characters.append(character)
+        self.active_id = character.id
+        return character
+
+    def remove(self, character_id: str) -> None:
+        self.characters = [
+            character for character in self.characters if character.id != character_id
+        ]
+        if self.active_id == character_id:
+            self.active_id = None

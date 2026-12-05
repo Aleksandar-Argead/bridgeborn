@@ -15,7 +15,7 @@ uv sync
 uv run python main.py
 ```
 
-The app opens in a browser at `http://localhost:8550`. Profile, world, and progress are stored in that browser's local storage. World generation is not connected yet: the zones screen reports the failure instead of inventing a world. When generation is connected it will read `XAI_API_KEY` from the environment. Do not commit that key.
+The app opens in a browser at `http://localhost:8550`. Characters are stored in that browser's local storage. Each character keeps their own world, quests, and progress. World generation is not connected yet: the zones screen reports the failure instead of inventing a world. When generation is connected it will read `XAI_API_KEY` from the environment. Do not commit that key.
 
 `uv run flet run --web main.py` is the same app with hot reload. The first `flet` command installs the CLI.
 
@@ -28,7 +28,7 @@ uv run flet build apk
 uv run flet build ipa
 ```
 
-A packaged build sets `FLET_PLATFORM`, so the process uses the native view instead of opening a browser. Session data then lives in the app's own preferences, not in a browser. Bundle id is `dev.bridgeborn.app`.
+A packaged build sets `FLET_PLATFORM`, so the process uses the native view instead of opening a browser. The roster then lives in the app's own preferences, not in a browser. Bundle id is `dev.bridgeborn.app`.
 
 ## Your distance and stacks
 

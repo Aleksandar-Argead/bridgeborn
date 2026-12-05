@@ -3,7 +3,7 @@
 import flet as ft
 from pydantic import ValidationError
 
-from models import PlayerProfile, Session, parse_skill_list
+from models import PlayerProfile, parse_skill_list
 from ui.host import Host
 from ui.widgets import bind, body, heading, notice, primary_button, screen, text_button
 
@@ -15,6 +15,12 @@ class StartScreen:
 
     def build(self) -> ft.Control:
         profile = self.host.session.profile if self.host.session else None
+        name = ft.TextField(
+            label="Name",
+            hint_text="Ada",
+            value=self._name(),
+            text_size=16,
+        )
         skills = ft.TextField(
             label="Skills you have",
             hint_text="TypeScript, React",
@@ -40,7 +46,9 @@ class StartScreen:
         error_text.visible = bool(self.load_error)
 
         async def save(_: ft.ControlEvent) -> None:
-            message = await self.save_profile(skills.value, domain.value, goal.value)
+            message = await self.save_profile(
+                name.value, skills.value, domain.value, goal.value
+            )
             error_text.value = message or ""
             error_text.visible = bool(message)
 
@@ -52,7 +60,7 @@ class StartScreen:
             controls.append(
                 body("Saving updates your profile. The world stays.", muted=True)
             )
-        controls.extend([skills, domain, goal, error_text])
+        controls.extend([name, skills, domain, goal, error_text])
         controls.append(
             primary_button("Save profile" if profile else "Enter the world", save)
         )
@@ -66,25 +74,36 @@ class StartScreen:
             )
         return screen(*controls)
 
-    async def save_profile(self, skills_raw: str, domain: str, goal: str) -> str | None:
+    async def save_profile(
+        self, name_raw: str, skills_raw: str, domain: str, goal: str
+    ) -> str | None:
+        name = name_raw.strip()
         skills = parse_skill_list(skills_raw)
         domain = domain.strip()
         goal = goal.strip()
-        if not skills or not domain or not goal:
-            return "Enter at least one skill, the domain you know, and a goal."
+        if not name or not skills or not domain or not goal:
+            return "Name the character, then enter a skill, a domain, and a goal."
         try:
             profile = PlayerProfile(skills=skills, domain=domain, goal=goal)
         except ValidationError:
-            return "That profile is missing something. Check the three fields."
+            return "That profile is missing something. Check the fields."
         if self.host.session is None:
-            self.host.session = Session(profile=profile)
+            self.host.roster.add(name, profile)
         else:
+            character = self.host.roster.active()
+            if character is None:
+                return "That character is no longer on this device."
+            character.name = name
             self.host.session.profile = profile
         if not await self.host.save_session():
-            return "This device did not save the session."
+            return "This device did not save the character."
         self.load_error = None
-        await self._back()
+        await self.host.go(self.host.play(""))
         return None
 
+    def _name(self) -> str:
+        character = self.host.roster.active()
+        return character.name if character and self.host.session else ""
+
     async def _back(self) -> None:
-        await self.host.go("/")
+        await self.host.go(self.host.play(""))

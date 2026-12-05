@@ -88,7 +88,9 @@ class QuestlineScreen:
             if previous.id not in completed:
                 self.host.toast("Read the previous lesson first.")
                 return
-        await self.host.go(f"/zone/{self.zone_id}/{self.questline_id}/dialog/{index}")
+        await self.host.go(
+            self.host.play(f"/zone/{self.zone_id}/{self.questline_id}/dialog/{index}")
+        )
 
     async def open_miniboss(self) -> None:
         found = self._found()
@@ -103,10 +105,12 @@ class QuestlineScreen:
         if unfinished:
             self.host.toast("Finish the teaching dialogs first.")
             return
-        await self.host.go(f"/zone/{self.zone_id}/{self.questline_id}/boss")
+        await self.host.go(
+            self.host.play(f"/zone/{self.zone_id}/{self.questline_id}/boss")
+        )
 
     async def _back(self) -> None:
-        await self.host.go(f"/zone/{self.zone_id}")
+        await self.host.go(self.host.play(f"/zone/{self.zone_id}"))
 
     def _found(self) -> tuple[Session, Questline] | None:
         session = self.host.session

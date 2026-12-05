@@ -44,7 +44,7 @@ class DialogScreen:
     async def finish(self) -> None:
         found = self._dialog()
         if found is None or self.host.session is None:
-            self._back()
+            await self._back()
             return
         _, dialog = found
         snapshot = self.host.session.model_copy(deep=True)
@@ -62,7 +62,7 @@ class DialogScreen:
         await self._back()
 
     async def _back(self) -> None:
-        await self.host.go(f"/zone/{self.zone_id}/{self.questline_id}")
+        await self.host.go(self.host.play(f"/zone/{self.zone_id}/{self.questline_id}"))
 
     def _dialog(self) -> tuple[Questline, TeachingDialog] | None:
         session = self.host.session

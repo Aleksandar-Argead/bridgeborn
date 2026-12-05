@@ -7,14 +7,14 @@ Players enter their current skills, domain, and goal. The app generates zones an
 
 **Stack**: Python + Flet (web, iOS, and Android, mobile-first)  
 **LLM**: Grok (structured output, called from the client)  
-**Persistence**: Shared preferences. Browser local storage on web, app preferences on iOS and Android.  
+**Persistence**: A roster in shared preferences. Each character owns a world and progress. Browser local storage on web, app preferences on iOS and Android.  
 **Target**: Flet web app plus native iOS and Android, mobile-first layout
 
 ## Core Rules for Agents
 
 - Keep everything client-side. No FastAPI, no backend, no database.
 - Mobile-first. Design and implement for small screens first.
-- Persist player profile, generated world, and progress in shared preferences (local storage on web). Do not add a server, file database, or SQLite unless explicitly asked.
+- Persist the roster in shared preferences (local storage on web). Each character owns a profile, a world, and progress. Do not add a server, file database, or SQLite unless explicitly asked.
 - Start with one mini-game type. Build the system so more types can be added later in the hackathon if the core loop is done and time remains.
 - Pure text dialogs only. No NPC portraits or heavy assets.
 - Prefer clear, readable code over clever abstractions.

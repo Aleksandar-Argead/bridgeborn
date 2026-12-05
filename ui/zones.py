@@ -65,7 +65,8 @@ class ZonesScreen:
                 controls.append(self._zone_card(zone, progress.level))
 
         controls.append(text_button("Edit profile", bind(self._edit_profile)))
-        controls.append(text_button("Start over", bind(self.host.confirm_clear)))
+        controls.append(text_button("Characters", bind(self._characters)))
+        controls.append(text_button("Delete this character", bind(self._delete)))
         return screen(*controls)
 
     async def generate(self) -> None:
@@ -103,10 +104,18 @@ class ZonesScreen:
         if not zone.allows(session.progress.level):
             self.host.toast(f"{zone.name} is outside your level.")
             return
-        await self.host.go(f"/zone/{zone_id}")
+        await self.host.go(self.host.play(f"/zone/{zone_id}"))
 
     async def _edit_profile(self) -> None:
-        await self.host.go("/profile")
+        await self.host.go(self.host.play("/profile"))
+
+    async def _characters(self) -> None:
+        await self.host.go("/")
+
+    def _delete(self) -> None:
+        character = self.host.roster.active()
+        if character is not None:
+            self.host.confirm_delete(character.id)
 
     def _zone_card(self, zone: Zone, level: int) -> ft.Control:
         open_ok = zone.allows(level)
@@ -177,7 +186,7 @@ class ZoneScreen:
     async def open_questline(self, questline_id: str) -> None:
         session = self.host.session
         if session is None or session.world is None:
-            self.host.show(ZonesScreen(self.host))
+            await self.host.go(self.host.play(""))
             return
         try:
             zone, _ = session.find_questline(questline_id)
@@ -187,10 +196,10 @@ class ZoneScreen:
         if not zone.allows(session.progress.level):
             self.host.toast(f"{zone.name} is outside your level.")
             return
-        await self.host.go(f"/zone/{zone.id}/{questline_id}")
+        await self.host.go(self.host.play(f"/zone/{zone.id}/{questline_id}"))
 
     async def _back(self) -> None:
-        await self.host.go("/")
+        await self.host.go(self.host.play(""))
 
     def _zone(self) -> tuple[Session, Zone] | None:
         session = self.host.session

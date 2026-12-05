@@ -106,7 +106,7 @@ class MinibossScreen:
         return True
 
     async def _back(self) -> None:
-        await self.host.go(f"/zone/{self.zone_id}/{self.questline_id}")
+        await self.host.go(self.host.play(f"/zone/{self.zone_id}/{self.questline_id}"))
 
     def _miniboss(self) -> Miniboss | None:
         session = self.host.session

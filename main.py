@@ -18,7 +18,9 @@ import os
 import flet as ft
 from flet.utils.platform_utils import is_embedded
 
+from models import Roster, Session
 from state import SessionReadError, SessionStore, SessionWriteError
+from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
 from ui.host import Screen
 from ui.miniboss import MinibossScreen
@@ -47,23 +49,49 @@ class Bridgeborn:
     def __init__(self, page: ft.Page, store: SessionStore | None = None) -> None:
         self.page = page
         self.store = store or SessionStore()
-        self.session = None
+        self.roster = Roster()
         self.screen: Screen | None = None
         self.load_error: str | None = None
         self.level_text = ft.Text("", size=14)
         self.frame = ft.Container()
         self._frames: list[ft.Container] = []
 
+    @property
+    def session(self) -> Session | None:
+        character = self.roster.active()
+        return character.session if character else None
+
+    @session.setter
+    def session(self, value: Session | None) -> None:
+        """Tests set the open character's world directly. A new session opens one."""
+
+        if value is None:
+            if self.roster.active_id is not None:
+                self.roster.remove(self.roster.active_id)
+            return
+        character = self.roster.active()
+        if character is None:
+            added = self.roster.add(value.profile.skills[0], value.profile)
+            added.session = value
+            return
+        character.session = value
+
     async def start(self) -> None:
         self._configure_page()
         try:
-            self.session = await self.store.load()
+            self.roster = await self.store.load()
         except SessionReadError as exc:
-            self.session = None
+            self.roster = Roster()
             self.load_error = str(exc)
         self.page.on_route_change = self.route_change
         self.page.on_view_pop = self.view_pop
         self.route_change()
+
+    def play(self, suffix: str) -> str:
+        character = self.roster.active()
+        if character is None:
+            return "/"
+        return f"/characters/{character.id}{suffix}"
 
     async def go(self, route: str) -> None:
         if self._path() == route:
@@ -82,27 +110,34 @@ class Bridgeborn:
         self.page.show_dialog(ft.SnackBar(content=message))
 
     async def save_session(self) -> bool:
-        if self.session is None:
-            return False
         try:
-            await self.store.save(self.session)
+            await self.store.save(self.roster)
         except SessionWriteError as exc:
             self.toast(str(exc))
             return False
         self._sync_chrome()
         return True
 
-    def confirm_clear(self) -> None:
-        async def clear(_: ft.ControlEvent) -> None:
+    def confirm_delete(self, character_id: str) -> None:
+        try:
+            character = self.roster.find(character_id)
+        except KeyError:
+            self.toast("That character is not on this device.")
+            return
+
+        async def delete(_: ft.ControlEvent) -> None:
             self.page.pop_dialog()
-            await self.clear_session()
+            self.roster.remove(character_id)
+            if not await self.save_session():
+                return
+            await self.go("/")
 
         self.page.show_dialog(
             ft.AlertDialog(
                 modal=True,
-                title="Start over?",
+                title=f"Delete {character.name}?",
                 content=ft.Text(
-                    "This clears the profile, world, and progress saved on this device.",
+                    "This character's world, quests, and progress go with them. The others stay.",
                     size=16,
                 ),
                 actions=[
@@ -110,14 +145,14 @@ class Bridgeborn:
                         content="Cancel",
                         on_click=lambda _: self.page.pop_dialog(),
                     ),
-                    ft.Button(content="Clear", on_click=clear),
+                    ft.Button(content="Delete", on_click=delete),
                 ],
             )
         )
 
     async def clear_session(self) -> None:
         await self.store.clear()
-        self.session = None
+        self.roster = Roster()
         self.load_error = None
         await self.go("/")
 
@@ -129,10 +164,6 @@ class Bridgeborn:
         """
 
         path = self._path()
-        if self.session is None and path != "/":
-            self.page.navigate("/")
-            return
-
         stack = self._stack(path)
         if stack is None:
             if path != "/":
@@ -156,22 +187,35 @@ class Bridgeborn:
         await self.page.push_route(self.page.views[-1].route or "/")
 
     def _stack(self, path: str) -> list[tuple[str, Screen, bool]] | None:
-        home: Screen
-        if self.session is None:
-            home = StartScreen(self, self.load_error)
-        else:
-            home = ZonesScreen(self)
-        stack: list[tuple[str, Screen, bool]] = [("/", home, False)]
-        if self.session is None or path == "/":
+        stack: list[tuple[str, Screen, bool]] = [
+            ("/", CharactersScreen(self, self.load_error), False)
+        ]
+        if path == "/":
             return stack
-
         route = ft.TemplateRoute(path)
-        if route.match("/profile"):
-            stack.append(("/profile", StartScreen(self), True))
+        if route.match("/characters/new"):
+            self.roster.active_id = None
+            stack.append(("/characters/new", StartScreen(self), True))
             return stack
 
-        zone_id, questline_id, dialog_index, leaf = self._parts(route)
-        if leaf is None or zone_id is None:
+        character_id, zone_id, questline_id, dialog_index, leaf = self._parts(route)
+        if character_id is None or leaf is None:
+            return None
+        try:
+            character = self.roster.find(character_id)
+        except KeyError:
+            self.toast("That character is not on this device.")
+            return None
+        self.roster.active_id = character.id
+        home = f"/characters/{character.id}"
+        if leaf == "profile":
+            stack.append((f"{home}/profile", StartScreen(self), True))
+            return stack
+        stack.append((home, ZonesScreen(self), True))
+        if leaf == "character" or self.session is None:
+            return stack
+
+        if zone_id is None:
             return None
         try:
             zone = self.session.find_zone(zone_id)
@@ -181,7 +225,8 @@ class Bridgeborn:
         if not zone.allows(self.session.progress.level):
             self.toast(f"{zone.name} is outside your level.")
             return None
-        stack.append((f"/zone/{zone_id}", ZoneScreen(self, zone_id), True))
+        zone_route = f"{home}/zone/{zone_id}"
+        stack.append((zone_route, ZoneScreen(self, zone_id), True))
         if leaf == "zone":
             return stack
 
@@ -192,7 +237,7 @@ class Bridgeborn:
             return None
         if found_zone.id != zone_id:
             return None
-        quest_route = f"/zone/{zone_id}/{questline_id}"
+        quest_route = f"{zone_route}/{questline_id}"
         stack.append(
             (quest_route, QuestlineScreen(self, zone_id, questline_id or ""), True)
         )
@@ -227,20 +272,38 @@ class Bridgeborn:
 
     def _parts(
         self, route: ft.TemplateRoute
-    ) -> tuple[str | None, str | None, int | None, str | None]:
-        if route.match("/zone/:zone_id/:questline_id/dialog/:index"):
+    ) -> tuple[str | None, str | None, str | None, int | None, str | None]:
+        if route.match("/characters/:character_id/profile"):
+            return route.character_id, None, None, None, "profile"
+        if route.match("/characters/:character_id"):
+            return route.character_id, None, None, None, "character"
+        if route.match(
+            "/characters/:character_id/zone/:zone_id/:questline_id/dialog/:index"
+        ):
             try:
                 index = int(route.index)
             except TypeError, ValueError:
-                return route.zone_id, route.questline_id, None, None
-            return route.zone_id, route.questline_id, index, "dialog"
-        if route.match("/zone/:zone_id/:questline_id/boss"):
-            return route.zone_id, route.questline_id, None, "boss"
-        if route.match("/zone/:zone_id/:questline_id"):
-            return route.zone_id, route.questline_id, None, "questline"
-        if route.match("/zone/:zone_id"):
-            return route.zone_id, None, None, "zone"
-        return None, None, None, None
+                return route.character_id, route.zone_id, route.questline_id, None, None
+            return (
+                route.character_id,
+                route.zone_id,
+                route.questline_id,
+                index,
+                "dialog",
+            )
+        if route.match("/characters/:character_id/zone/:zone_id/:questline_id/boss"):
+            return route.character_id, route.zone_id, route.questline_id, None, "boss"
+        if route.match("/characters/:character_id/zone/:zone_id/:questline_id"):
+            return (
+                route.character_id,
+                route.zone_id,
+                route.questline_id,
+                None,
+                "questline",
+            )
+        if route.match("/characters/:character_id/zone/:zone_id"):
+            return route.character_id, route.zone_id, None, None, "zone"
+        return None, None, None, None, None
 
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
         frame = ft.Container(content=screen.build())
@@ -300,7 +363,7 @@ class Bridgeborn:
 
     def _sync_chrome(self) -> None:
         self._fit_width()
-        if self.session is None:
+        if self._path() == "/" or self.session is None:
             self.level_text.value = ""
             return
         self.level_text.value = f"Lv {self.session.progress.level}"

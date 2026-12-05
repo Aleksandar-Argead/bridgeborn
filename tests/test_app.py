@@ -7,6 +7,7 @@ from models import DIALOG_XP, MINIBOSS_XP
 from state import SessionStore
 from tests.test_models import _session
 from tests.test_state import MemoryPreferences
+from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
 from ui.miniboss import MinibossScreen
 from ui.questline import QuestlineScreen
@@ -57,23 +58,65 @@ def test_new_player_profile_is_saved_and_restored() -> None:
 
     asyncio.run(app.start())
     assert app.session is None
-    assert isinstance(app.screen, StartScreen)
+    assert isinstance(app.screen, CharactersScreen)
     assert app.frame.width == PHONE_WIDTH
 
+    asyncio.run(app.screen.open_new())
+    assert isinstance(app.screen, StartScreen)
     message = asyncio.run(
-        app.screen.save_profile(" Go, Rust ", " services ", " learn Flet ")
+        app.screen.save_profile("Ada", " Go, Rust ", " services ", " learn Flet ")
     )
     assert message is None
     assert app.session is not None
     assert app.session.profile.skills == ["Go", "Rust"]
+    assert app.roster.active() is not None
+    assert app.roster.active().name == "Ada"  # type: ignore[union-attr]
     assert isinstance(app.screen, ZonesScreen)
 
     restored, _ = _app(preferences=preferences)
     asyncio.run(restored.start())
+    assert isinstance(restored.screen, CharactersScreen)
+    assert len(restored.roster.characters) == 1
+    asyncio.run(restored.go(f"/characters/{restored.roster.characters[0].id}"))
     assert restored.session is not None
     assert restored.session.profile.goal == "learn Flet"
     assert restored.level_text.value == "Lv 1"
     assert isinstance(restored.screen, ZonesScreen)
+
+
+def test_two_characters_keep_separate_worlds() -> None:
+    app, preferences = _app()
+    asyncio.run(app.start())
+    assert isinstance(app.screen, CharactersScreen)
+    asyncio.run(app.screen.open_new())
+    assert isinstance(app.screen, StartScreen)
+    asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
+    app.session.world = _session().world  # type: ignore[union-attr]
+    asyncio.run(app.save_session())
+    ada = app.roster.active().id  # type: ignore[union-attr]
+
+    asyncio.run(app.go("/characters/new"))
+    assert isinstance(app.screen, StartScreen)
+    asyncio.run(app.screen.save_profile("Bea", "PHP", "Laravel", "learn Flet"))
+    assert app.session is not None
+    assert app.session.world is None
+    assert app.roster.active() is not None
+    assert app.roster.active().name == "Bea"  # type: ignore[union-attr]
+
+    asyncio.run(app.go(f"/characters/{ada}"))
+    assert app.session is not None
+    assert app.session.world is not None
+    assert app.session.world.title == _session().world.title  # type: ignore[union-attr]
+
+    restored, _ = _app(preferences=preferences)
+    asyncio.run(restored.start())
+    assert {character.name for character in restored.roster.characters} == {
+        "Ada",
+        "Bea",
+    }
+    asyncio.run(restored.go(f"/characters/{ada}"))
+    assert restored.session is not None
+    assert restored.session.world is not None
 
 
 def test_narrow_viewport_is_not_locked_to_the_phone_width() -> None:
@@ -88,8 +131,10 @@ def test_generate_without_a_key_stays_on_the_zones_screen(
     monkeypatch.delenv("XAI_API_KEY", raising=False)
     app, _ = _app()
     asyncio.run(app.start())
+    assert isinstance(app.screen, CharactersScreen)
+    asyncio.run(app.screen.open_new())
     assert isinstance(app.screen, StartScreen)
-    asyncio.run(app.screen.save_profile("Go", "services", "learn Rust"))
+    asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
     assert isinstance(app.screen, ZonesScreen)
 
     asyncio.run(app.screen.generate())
@@ -107,12 +152,17 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
     asyncio.run(app.start())
     app.session = _session()
     asyncio.run(app.save_session())
-    app.route_change()
+    character_id = app.roster.active().id  # type: ignore[union-attr]
+    asyncio.run(app.go(f"/characters/{character_id}"))
     assert isinstance(app.screen, ZonesScreen)
 
     asyncio.run(app.screen.open_zone("zone-state"))
     assert isinstance(app.screen, ZoneScreen)
-    assert [view.route for view in app.page.views] == ["/", "/zone/zone-state"]
+    assert [view.route for view in app.page.views] == [
+        "/",
+        f"/characters/{character_id}",
+        f"/characters/{character_id}/zone/zone-state",
+    ]
     asyncio.run(app.screen.open_questline("quest-state"))
     assert isinstance(app.screen, QuestlineScreen)
     asyncio.run(app.screen.open_dialog(1))
@@ -155,16 +205,20 @@ def test_view_pop_returns_to_the_parent_route() -> None:
     asyncio.run(app.start())
     app.session = _session()
     asyncio.run(app.save_session())
-    app.route_change()
+    character_id = app.roster.active().id  # type: ignore[union-attr]
+    asyncio.run(app.go(f"/characters/{character_id}"))
     assert isinstance(app.screen, ZonesScreen)
 
     asyncio.run(app.screen.open_zone("zone-state"))
     top = app.page.views[-1]
     asyncio.run(app.view_pop(type("Pop", (), {"view": top})()))
 
-    assert app.page.route == "/"
+    assert app.page.route == f"/characters/{character_id}"
     assert isinstance(app.screen, ZonesScreen)
-    assert [view.route for view in app.page.views] == ["/"]
+    assert [view.route for view in app.page.views] == [
+        "/",
+        f"/characters/{character_id}",
+    ]
 
 
 def test_browser_is_the_view_when_nothing_is_hosting_the_app(monkeypatch) -> None:

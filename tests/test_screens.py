@@ -1,4 +1,4 @@
-from models import PlayerProfile, Session
+from models import PlayerProfile, Roster, Session
 from tests.test_models import _session
 from ui.dialog import DialogScreen
 from ui.host import Host
@@ -10,8 +10,18 @@ from ui.zones import ZoneScreen, ZonesScreen
 
 class _Host:
     def __init__(self, session: Session | None = None) -> None:
+        self.roster = Roster()
         self.session = session
+        if session is not None:
+            character = self.roster.add(session.profile.skills[0], session.profile)
+            character.session = session
         self.toasts: list[str] = []
+
+    def play(self, suffix: str) -> str:
+        character = self.roster.active()
+        if character is None:
+            return "/"
+        return f"/characters/{character.id}{suffix}"
 
     async def go(self, route: str) -> None:
         return None
@@ -25,7 +35,7 @@ class _Host:
     async def save_session(self) -> bool:
         return True
 
-    def confirm_clear(self) -> None:
+    def confirm_delete(self, character_id: str) -> None:
         return None
 
     async def clear_session(self) -> None:

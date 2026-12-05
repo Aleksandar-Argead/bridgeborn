@@ -1,15 +1,16 @@
 """What a screen can ask the shell to do.
 
 Screens own their controls and their actions. They do not own the page, the
-saved session, or the view stack. Navigation goes through `go`, which changes
-`page.route`. The shell rebuilds `page.views` from that route.
+saved roster, or the view stack. The roster is the source of truth: each
+character holds their own world and progress, and a screen only reads the
+character the current route opened.
 """
 
 from typing import Protocol
 
 import flet as ft
 
-from models import Session
+from models import Roster, Session
 
 
 class Screen(Protocol):
@@ -19,7 +20,11 @@ class Screen(Protocol):
 
 class Host(Protocol):
     page: ft.Page
+    roster: Roster
     session: Session | None
+
+    def play(self, suffix: str) -> str:
+        """A route under the character this screen is playing, or `/` if none."""
 
     async def go(self, route: str) -> None:
         """Push a route. The shell rebuilds the view stack from it."""
@@ -31,10 +36,10 @@ class Host(Protocol):
         """Show a short message without leaving the screen."""
 
     async def save_session(self) -> bool:
-        """Write the current session. Return False when the store refuses."""
+        """Write the roster. Return False when the store refuses."""
 
-    def confirm_clear(self) -> None:
-        """Ask before wiping the saved session."""
+    def confirm_delete(self, character_id: str) -> None:
+        """Ask before deleting one character. The others stay."""
 
     async def clear_session(self) -> None:
-        """Drop the saved session and return to a blank profile screen."""
+        """Drop the saved roster and return to the character list."""
