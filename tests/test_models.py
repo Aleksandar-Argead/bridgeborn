@@ -1,0 +1,206 @@
+import pytest
+from pydantic import ValidationError
+
+from models import (
+    DIALOG_XP,
+    MINIBOSS_XP,
+    XP_PER_LEVEL,
+    Choice,
+    Miniboss,
+    MultipleChoiceGame,
+    PlayerProfile,
+    ProgressionError,
+    Questline,
+    Session,
+    TeachingDialog,
+    World,
+    Zone,
+    parse_skill_list,
+)
+
+
+def _game() -> MultipleChoiceGame:
+    return MultipleChoiceGame(
+        id="game-state",
+        prompt="Which hook stores state?",
+        choices=[
+            Choice(id="choice-state", text="useState"),
+            Choice(id="choice-memo", text="useMemo"),
+        ],
+        correct_choice_id="choice-state",
+        explanation="useState keeps a value across renders.",
+    )
+
+
+def _questline() -> Questline:
+    return Questline(
+        id="quest-state",
+        title="useState",
+        summary="Hold a value across renders.",
+        dialogs=[
+            TeachingDialog(
+                id="dialog-what",
+                npc_name="Ada",
+                paragraphs=["State is the memory between renders."],
+            ),
+            TeachingDialog(
+                id="dialog-how",
+                npc_name="Ada",
+                paragraphs=["Call the hook at the top of the component."],
+                familiarity_anchor="Like a variable that must be declared up front.",
+            ),
+        ],
+        miniboss=Miniboss(
+            id="boss-state",
+            name="State Warden",
+            intro="Show what you kept.",
+            games=[_game()],
+        ),
+    )
+
+
+def _world() -> World:
+    return World(
+        title="React",
+        zones=[
+            Zone(
+                id="zone-state",
+                name="State",
+                description="Values that change.",
+                min_level=1,
+                max_level=4,
+                questlines=[_questline()],
+            )
+        ],
+    )
+
+
+def _session() -> Session:
+    return Session(
+        profile=PlayerProfile(
+            skills=["TypeScript"],
+            domain="frontend web",
+            goal="learn React",
+        ),
+        world=_world(),
+    )
+
+
+def test_zone_level_range_rejects_inverted_bounds() -> None:
+    with pytest.raises(ValidationError):
+        Zone(
+            id="zone-bad",
+            name="Bad",
+            description="Broken range.",
+            min_level=5,
+            max_level=2,
+            questlines=[_questline()],
+        )
+
+
+def test_questline_needs_two_dialogs() -> None:
+    quest = _questline()
+    with pytest.raises(ValidationError):
+        Questline(
+            id="quest-short",
+            title=quest.title,
+            summary=quest.summary,
+            dialogs=quest.dialogs[:1],
+            miniboss=quest.miniboss,
+        )
+
+
+def test_choice_must_exist() -> None:
+    with pytest.raises(ValidationError):
+        MultipleChoiceGame(
+            id="game-bad",
+            prompt="Pick one",
+            choices=[
+                Choice(id="only", text="Only"),
+                Choice(id="other", text="Other"),
+            ],
+            correct_choice_id="missing",
+            explanation="No.",
+        )
+
+
+def test_world_round_trip_keeps_game_kind() -> None:
+    restored = World.model_validate_json(_world().model_dump_json())
+    game = restored.zones[0].questlines[0].miniboss.games[0]
+    assert isinstance(game, MultipleChoiceGame)
+    assert game.kind == "multiple_choice"
+
+
+def test_duplicate_ids_are_rejected() -> None:
+    quest = _questline()
+    with pytest.raises(ValidationError):
+        World(
+            title="Clash",
+            zones=[
+                Zone(
+                    id="quest-state",
+                    name="Same id as the quest",
+                    description="Ids collided.",
+                    min_level=1,
+                    max_level=2,
+                    questlines=[quest],
+                )
+            ],
+        )
+
+
+def test_blank_familiarity_anchor_is_dropped() -> None:
+    dialog = TeachingDialog(
+        id="dialog-anchor",
+        npc_name="Ada",
+        paragraphs=["A paragraph."],
+        familiarity_anchor="   ",
+    )
+    assert dialog.familiarity_anchor is None
+
+
+def test_dialog_xp_is_granted_once_and_levels() -> None:
+    session = _session()
+    session.progress.xp = XP_PER_LEVEL - DIALOG_XP
+    assert session.complete_dialog("dialog-what") is True
+    assert session.progress.xp == XP_PER_LEVEL
+    assert session.progress.level == 2
+    assert session.complete_dialog("dialog-what") is False
+    assert session.progress.xp == XP_PER_LEVEL
+
+
+def test_miniboss_waits_for_dialogs() -> None:
+    session = _session()
+    with pytest.raises(ProgressionError):
+        session.complete_miniboss("boss-state")
+    session.complete_dialog("dialog-what")
+    session.complete_dialog("dialog-how")
+    assert session.complete_miniboss("boss-state") is True
+    assert session.progress.xp == DIALOG_XP * 2 + MINIBOSS_XP
+    assert "quest-state" in session.progress.completed_questline_ids
+    assert session.complete_miniboss("boss-state") is False
+
+
+def test_zone_entry_uses_the_level_range() -> None:
+    zone = _world().zones[0]
+    assert zone.allows(1)
+    assert zone.allows(4)
+    assert not zone.allows(5)
+
+
+def test_stored_level_follows_xp() -> None:
+    session = Session.model_validate(
+        {
+            "profile": {
+                "skills": ["Go"],
+                "domain": "services",
+                "goal": "learn Rust",
+            },
+            "progress": {"level": 1, "xp": XP_PER_LEVEL},
+        }
+    )
+    assert session.progress.level == 2
+
+
+def test_parse_skill_list_trims_and_drops_blanks() -> None:
+    assert parse_skill_list(" TypeScript, , React ") == ["TypeScript", "React"]

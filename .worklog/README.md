@@ -1,6 +1,6 @@
 # Work log
 
-Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D6.
+Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D8.
 
 ## About your build
 
@@ -19,3 +19,5 @@ Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log 
 - [D3](D3.md). Keep the session in local storage
 - [D4](D4.md). Call Grok with structured output
 - [D5](D5.md). Ship one mini-game, keep the set expandable
+- [D6](D6.md). First miniboss is multiple choice
+- [D7](D7.md). Fixed XP, and a zone opens only inside its level band

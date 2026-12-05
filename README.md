@@ -6,6 +6,19 @@ This repo contains the info to get you started with this challenge and submit yo
 
 Questions go to the [#hackathon-2026](https://proxify.slack.com/archives/C0CM2646JDD) channel in the network Slack.
 
+## Running Bridgeborn
+
+Stack: Python + Flet, mobile-first web UI. Requires Python 3.15 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run python main.py
+```
+
+The app opens in a browser at `http://localhost:8550`. Profile, world, and progress are stored in that browser's local storage. World generation is not connected yet: the zones screen reports the failure instead of inventing a world. When generation is connected it will read `XAI_API_KEY` from the environment. Do not commit that key.
+
+`uv run flet run --web main.py` is the same app with hot reload. The first `flet` command installs the CLI.
+
 ## Your distance and stacks
 
 Your distance (close, medium, or far) and available stacks are on your dashboard in the Proxify Hackathons app. Pick one stack for your solution and start building with it.
