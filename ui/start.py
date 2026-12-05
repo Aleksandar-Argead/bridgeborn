@@ -53,8 +53,12 @@ class StartScreen:
             error_text.visible = bool(message)
 
         controls: list[ft.Control] = [
-            heading("Bridgeborn"),
-            body("A zone, a conversation, a miniboss. Then the next level."),
+            heading("Who is crossing?" if profile is None else "Bridgeborn"),
+            body(
+                "Name the character. Skills, a domain, and a goal. Their world starts empty."
+                if profile is None
+                else "A zone, a conversation, a miniboss. Then the next level."
+            ),
         ]
         if profile is not None:
             controls.append(

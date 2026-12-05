@@ -24,7 +24,10 @@ class Host(Protocol):
     session: Session | None
 
     def play(self, suffix: str) -> str:
-        """A route under the character this screen is playing, or `/` if none."""
+        """A route under the character this screen is playing, or onboarding if none."""
+
+    def entry(self) -> str:
+        """Where the lobby goes: onboarding, or the character list."""
 
     async def go(self, route: str) -> None:
         """Push a route. The shell rebuilds the view stack from it."""

@@ -1,6 +1,6 @@
 # Work log
 
-Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D11.
+Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D12.
 
 ## About your build
 
@@ -24,3 +24,4 @@ Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log 
 - [D8](D8.md). One Flet app for web, iOS, and Android
 - [D9](D9.md). Navigate with Flet's view stack
 - [D10](D10.md). One roster, a world per character
+- [D11](D11.md). Open on a lobby, then onboarding or the character list

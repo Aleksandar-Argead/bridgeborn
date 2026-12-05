@@ -20,8 +20,13 @@ class _Host:
     def play(self, suffix: str) -> str:
         character = self.roster.active()
         if character is None:
-            return "/"
+            return "/onboarding"
         return f"/characters/{character.id}{suffix}"
+
+    def entry(self) -> str:
+        if self.roster.characters:
+            return "/characters"
+        return "/onboarding"
 
     async def go(self, route: str) -> None:
         return None

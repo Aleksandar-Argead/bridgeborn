@@ -110,7 +110,7 @@ class ZonesScreen:
         await self.host.go(self.host.play("/profile"))
 
     async def _characters(self) -> None:
-        await self.host.go("/")
+        await self.host.go("/characters")
 
     def _delete(self) -> None:
         character = self.host.roster.active()

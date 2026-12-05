@@ -23,6 +23,7 @@ from state import SessionReadError, SessionStore, SessionWriteError
 from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
 from ui.host import Screen
+from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
@@ -90,8 +91,13 @@ class Bridgeborn:
     def play(self, suffix: str) -> str:
         character = self.roster.active()
         if character is None:
-            return "/"
+            return "/onboarding"
         return f"/characters/{character.id}{suffix}"
+
+    def entry(self) -> str:
+        if self.roster.characters:
+            return "/characters"
+        return "/onboarding"
 
     async def go(self, route: str) -> None:
         if self._path() == route:
@@ -130,7 +136,7 @@ class Bridgeborn:
             self.roster.remove(character_id)
             if not await self.save_session():
                 return
-            await self.go("/")
+            await self.go(self.entry())
 
         self.page.show_dialog(
             ft.AlertDialog(
@@ -187,12 +193,19 @@ class Bridgeborn:
         await self.page.push_route(self.page.views[-1].route or "/")
 
     def _stack(self, path: str) -> list[tuple[str, Screen, bool]] | None:
-        stack: list[tuple[str, Screen, bool]] = [
-            ("/", CharactersScreen(self, self.load_error), False)
-        ]
+        stack: list[tuple[str, Screen, bool]] = [("/", LobbyScreen(self), False)]
         if path == "/":
             return stack
         route = ft.TemplateRoute(path)
+        if route.match("/onboarding"):
+            self.roster.active_id = None
+            stack.append(("/onboarding", StartScreen(self, self.load_error), True))
+            return stack
+        characters = CharactersScreen(self, self.load_error)
+        if route.match("/characters") or path.startswith("/characters/"):
+            stack.append(("/characters", characters, True))
+        if route.match("/characters"):
+            return stack
         if route.match("/characters/new"):
             self.roster.active_id = None
             stack.append(("/characters/new", StartScreen(self), True))
@@ -306,25 +319,38 @@ class Bridgeborn:
         return None, None, None, None, None
 
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
-        frame = ft.Container(content=screen.build())
+        own_chrome = route in {"/", "/characters"}
+        frame = ft.Container(content=screen.build(), expand=own_chrome)
         self._frames.append(frame)
         self.frame = frame
         level = ft.Text(self.level_text.value, size=14)
         if route == self._path():
             self.level_text = level
+        body = ft.SafeArea(content=frame)
+        if route == "/":
+            body = ft.GestureDetector(
+                expand=True, on_tap=self._enter_lobby, content=body
+            )
         return ft.View(
             route=route,
-            padding=16,
-            scroll=ft.ScrollMode.AUTO,
+            padding=0 if own_chrome else 16,
+            scroll=None if own_chrome else ft.ScrollMode.AUTO,
+            bgcolor="#0E0D0B" if route == "/characters" else None,
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            appbar=ft.AppBar(
+            appbar=None
+            if own_chrome
+            else ft.AppBar(
                 title=ft.Text("Bridgeborn"),
                 center_title=False,
                 automatically_imply_leading=imply_back,
                 actions=[ft.Container(level, padding=ft.Padding.only(right=16))],
             ),
-            controls=[ft.SafeArea(content=frame)],
+            controls=[body],
         )
+
+    async def _enter_lobby(self, _: ft.TapEvent) -> None:
+        if isinstance(self.screen, LobbyScreen):
+            await self.screen.enter()
 
     def _path(self) -> str:
         route = getattr(self.page, "route", None) or "/"
@@ -363,7 +389,8 @@ class Bridgeborn:
 
     def _sync_chrome(self) -> None:
         self._fit_width()
-        if self._path() == "/" or self.session is None:
+        quiet = {"/", "/characters", "/onboarding", "/characters/new"}
+        if self.session is None or self._path() in quiet:
             self.level_text.value = ""
             return
         self.level_text.value = f"Lv {self.session.progress.level}"

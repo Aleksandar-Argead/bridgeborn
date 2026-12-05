@@ -9,6 +9,7 @@ from tests.test_models import _session
 from tests.test_state import MemoryPreferences
 from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
+from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
@@ -58,10 +59,10 @@ def test_new_player_profile_is_saved_and_restored() -> None:
 
     asyncio.run(app.start())
     assert app.session is None
-    assert isinstance(app.screen, CharactersScreen)
+    assert isinstance(app.screen, LobbyScreen)
     assert app.frame.width == PHONE_WIDTH
 
-    asyncio.run(app.screen.open_new())
+    asyncio.run(app.screen.enter())
     assert isinstance(app.screen, StartScreen)
     message = asyncio.run(
         app.screen.save_profile("Ada", " Go, Rust ", " services ", " learn Flet ")
@@ -75,6 +76,8 @@ def test_new_player_profile_is_saved_and_restored() -> None:
 
     restored, _ = _app(preferences=preferences)
     asyncio.run(restored.start())
+    assert isinstance(restored.screen, LobbyScreen)
+    asyncio.run(restored.screen.enter())
     assert isinstance(restored.screen, CharactersScreen)
     assert len(restored.roster.characters) == 1
     asyncio.run(restored.go(f"/characters/{restored.roster.characters[0].id}"))
@@ -87,8 +90,8 @@ def test_new_player_profile_is_saved_and_restored() -> None:
 def test_two_characters_keep_separate_worlds() -> None:
     app, preferences = _app()
     asyncio.run(app.start())
-    assert isinstance(app.screen, CharactersScreen)
-    asyncio.run(app.screen.open_new())
+    assert isinstance(app.screen, LobbyScreen)
+    asyncio.run(app.screen.enter())
     assert isinstance(app.screen, StartScreen)
     asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
     app.session.world = _session().world  # type: ignore[union-attr]
@@ -110,6 +113,8 @@ def test_two_characters_keep_separate_worlds() -> None:
 
     restored, _ = _app(preferences=preferences)
     asyncio.run(restored.start())
+    assert isinstance(restored.screen, LobbyScreen)
+    asyncio.run(restored.screen.enter())
     assert {character.name for character in restored.roster.characters} == {
         "Ada",
         "Bea",
@@ -131,8 +136,8 @@ def test_generate_without_a_key_stays_on_the_zones_screen(
     monkeypatch.delenv("XAI_API_KEY", raising=False)
     app, _ = _app()
     asyncio.run(app.start())
-    assert isinstance(app.screen, CharactersScreen)
-    asyncio.run(app.screen.open_new())
+    assert isinstance(app.screen, LobbyScreen)
+    asyncio.run(app.screen.enter())
     assert isinstance(app.screen, StartScreen)
     asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
     assert isinstance(app.screen, ZonesScreen)
@@ -160,6 +165,7 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
     assert isinstance(app.screen, ZoneScreen)
     assert [view.route for view in app.page.views] == [
         "/",
+        "/characters",
         f"/characters/{character_id}",
         f"/characters/{character_id}/zone/zone-state",
     ]
@@ -217,6 +223,7 @@ def test_view_pop_returns_to_the_parent_route() -> None:
     assert isinstance(app.screen, ZonesScreen)
     assert [view.route for view in app.page.views] == [
         "/",
+        "/characters",
         f"/characters/{character_id}",
     ]
 

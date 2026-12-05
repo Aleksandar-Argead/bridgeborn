@@ -6,6 +6,7 @@ is a route change. The shell in `main.py` rebuilds `page.views` from `page.route
 
 from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
+from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
@@ -14,6 +15,7 @@ from ui.zones import ZoneScreen, ZonesScreen
 __all__ = [
     "CharactersScreen",
     "DialogScreen",
+    "LobbyScreen",
     "MinibossScreen",
     "QuestlineScreen",
     "StartScreen",
