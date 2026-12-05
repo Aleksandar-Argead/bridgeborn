@@ -1,0 +1,29 @@
+[project]
+name = "bridgeborn"
+version = "0.1.0"
+description = "Mobile-first RPG for learning a new stack."
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "flet[web]>=1.1,<2",
+    "pydantic>=2,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["main", "models", "state", "generator"]
+
+[tool.setuptools.packages.find]
+include = ["ui*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

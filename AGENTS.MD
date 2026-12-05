@@ -56,6 +56,7 @@ bridgeborn/
 ├── generator.py # LLM prompt + Grok call + parsing
 ├── state.py # Player state in local storage (level, XP, completed quests)
 ├── ui/
+│ ├── widgets.py # Shared mobile-first layout helpers
 │ ├── start.py # Input screen
 │ ├── zones.py # Zone list / selection
 │ ├── questline.py # Questline overview
