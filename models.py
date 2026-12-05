@@ -75,11 +75,29 @@ class Miniboss(Model):
 
 
 class Questline(Model):
+    """A named quest. Dialogs and the miniboss are absent until it is written.
+
+    A forge call only names the quest. Writing it is a later call, made when the
+    player opens it, so quests they never play are never sent to a model.
+    """
+
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     summary: str = Field(min_length=1)
-    dialogs: list[TeachingDialog] = Field(min_length=2, max_length=3)
-    miniboss: Miniboss
+    npc_name: str | None = None
+    dialogs: list[TeachingDialog] = Field(default_factory=list)
+    miniboss: Miniboss | None = None
+
+    @model_validator(mode="after")
+    def content_is_complete_or_absent(self) -> Self:
+        if not self.dialogs and self.miniboss is None:
+            return self
+        if self.miniboss is None or not 2 <= len(self.dialogs) <= 3:
+            raise ValueError("a written questline needs 2 or 3 dialogs and a miniboss")
+        return self
+
+    def written(self) -> bool:
+        return bool(self.dialogs) and self.miniboss is not None
 
 
 class Zone(Model):
@@ -112,8 +130,9 @@ class World(Model):
             for questline in zone.questlines:
                 ids.append(questline.id)
                 ids.extend(dialog.id for dialog in questline.dialogs)
-                ids.append(questline.miniboss.id)
-                ids.extend(game.id for game in questline.miniboss.games)
+                if questline.miniboss is not None:
+                    ids.append(questline.miniboss.id)
+                    ids.extend(game.id for game in questline.miniboss.games)
         if len(ids) != len(set(ids)):
             raise ValueError("ids must be unique across the world")
         return self
@@ -155,6 +174,16 @@ class Session(Model):
             if zone.id == zone_id:
                 return zone
         raise KeyError(zone_id)
+
+    def replace_questline(self, questline: Questline) -> None:
+        """Swap a named quest for the written one, keeping its id."""
+
+        for zone in self._require_world().zones:
+            for index, current in enumerate(zone.questlines):
+                if current.id == questline.id:
+                    zone.questlines[index] = questline
+                    return
+        raise KeyError(questline.id)
 
     def find_questline(self, questline_id: str) -> tuple[Zone, Questline]:
         for zone in self._require_world().zones:
@@ -212,7 +241,10 @@ class Session(Model):
     def _questline_for_miniboss(self, miniboss_id: str) -> Questline:
         for zone in self._require_world().zones:
             for questline in zone.questlines:
-                if questline.miniboss.id == miniboss_id:
+                if (
+                    questline.miniboss is not None
+                    and questline.miniboss.id == miniboss_id
+                ):
                     return questline
         raise KeyError(miniboss_id)
 

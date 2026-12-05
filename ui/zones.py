@@ -162,8 +162,12 @@ class ZoneScreen:
                 )
             )
         for questline in zone.questlines:
-            done = questline.id in session.progress.completed_questline_ids
-            status = "Cleared" if done else "Open"
+            if questline.id in session.progress.completed_questline_ids:
+                status = "Cleared"
+            elif not questline.written():
+                status = "Named"
+            else:
+                status = "Open"
 
             async def open_questline(
                 _: ft.ControlEvent, questline_id: str = questline.id
