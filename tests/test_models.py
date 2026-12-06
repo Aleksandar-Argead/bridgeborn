@@ -253,6 +253,51 @@ def test_zone_entry_uses_the_level_range() -> None:
     assert not zone.allows(5)
 
 
+def test_encounters_offer_one_open_quest_per_person() -> None:
+    session = _session()
+    zone = session.world.zones[0]  # type: ignore[union-attr]
+    zone.people = ["Ada", "Bea", "Cal"]
+    zone.questlines[0].speakers = ["Ada"]
+    zone.questlines.append(
+        Questline(
+            id="quest-effect",
+            title="useEffect",
+            summary="Run something after render.",
+            speakers=["Ada", "Bea"],
+        )
+    )
+
+    offers = session.encounters(zone.id)
+    assert [item.person for item in offers] == ["Ada", "Bea", "Cal"]
+    assert [(point.questline_id, point.status) for point in offers[0].talks] == [
+        ("quest-state", "quest"),
+        ("quest-effect", "quest"),
+    ]
+    assert offers[0].talks[0].label == "useState"
+    assert offers[0].talks[0].blurb == "Hold a value across renders."
+    assert offers[2].talks == ()
+
+    session.complete_dialog("dialog-what")
+    underway = session.encounters(zone.id)
+    assert underway[0].person == "Ada"
+    assert underway[0].talks[0].status == "in_progress"
+    assert underway[0].talks[0].questline_id == "quest-state"
+    assert underway[0].talks[0].blurb == "Call the hook at the top of the component."
+
+    session.complete_dialog("dialog-how")
+    ada = next(item for item in session.encounters(zone.id) if item.person == "Ada")
+    assert ada.talks[0].blurb == "Show what you kept."
+
+    session.complete_miniboss("boss-state")
+    after = session.encounters(zone.id)
+    ada = next(item for item in after if item.person == "Ada")
+    assert [(point.questline_id, point.status) for point in ada.talks] == [
+        ("quest-effect", "quest"),
+        ("quest-state", "replay"),
+    ]
+    assert [item.person for item in after] == ["Ada", "Bea", "Cal"]
+
+
 def test_stored_level_follows_xp() -> None:
     session = Session.model_validate(
         {

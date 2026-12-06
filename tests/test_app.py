@@ -167,6 +167,7 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
 
     asyncio.run(app.screen.open_zone("zone-state"))
     assert isinstance(app.screen, ZoneScreen)
+    assert app.page.views[-1].appbar is None
     assert [view.route for view in app.page.views] == [
         "/",
         "/characters",

@@ -399,11 +399,12 @@ class Bridgeborn:
 
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
         forging = isinstance(screen, ForgeScreen)
-        mapped = forging or isinstance(screen, ZonesScreen)
+        zoning = isinstance(screen, ZoneScreen)
+        mapped = forging or isinstance(screen, ZonesScreen) or zoning
         own_chrome = (
             route in {"/", "/characters"}
             or route.startswith("/onboarding")
-            or forging
+            or mapped
             or isinstance(screen, NpcScreen)
         )
         frame = ft.Container(content=screen.build(), expand=own_chrome)

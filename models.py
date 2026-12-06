@@ -105,6 +105,43 @@ class Questline(Model):
     def written(self) -> bool:
         return bool(self.dialogs) and self.miniboss is not None
 
+    def voices(self) -> list[str]:
+        """People this quest can send the player to, in offer order.
+
+        A forged quest names its speakers. A hand-built one may only name them
+        on the dialogs.
+        """
+
+        source = self.speakers or [dialog.npc_name for dialog in self.dialogs]
+        if not source and self.npc_name:
+            source = [self.npc_name]
+        seen: list[str] = []
+        for name in source:
+            if name not in seen:
+                seen.append(name)
+        return seen
+
+
+OfferStatus = Literal["in_progress", "quest", "replay"]
+
+
+@dataclass(frozen=True)
+class TalkPoint:
+    """One quest a person can be talked to about. Cleared quests stay, as replays."""
+
+    questline_id: str
+    label: str
+    status: OfferStatus
+    blurb: str
+
+
+@dataclass(frozen=True)
+class Encounter:
+    """One person in a zone. `talks` is empty when they have no quest."""
+
+    person: str
+    talks: tuple[TalkPoint, ...] = ()
+
 
 def quest_speakers(quest: Questline) -> list[str]:
     """People who can offer this quest, speakers first.
@@ -434,6 +471,50 @@ class Session(Model):
                 return zone
         raise KeyError(zone_id)
 
+    def encounters(self, zone_id: str) -> list[Encounter]:
+        """Everyone in this zone, whether or not a quest names them.
+
+        A quest the person speaks for is a talk point, including one already
+        cleared: quests can be played again. People the cast lists and no quest
+        uses are still here, with nothing to talk about. Someone already in a
+        lesson is listed first.
+        """
+
+        zone = self.find_zone(zone_id)
+        cleared = set(self.progress.completed_questline_ids)
+        read = set(self.progress.completed_dialog_ids)
+        talks: dict[str, list[tuple[tuple[int, int], TalkPoint]]] = {}
+        order: list[str] = []
+
+        def ensure(name: str) -> None:
+            if name not in talks:
+                talks[name] = []
+                order.append(name)
+
+        for name in zone.people:
+            ensure(name)
+        for quest_index, questline in enumerate(zone.questlines):
+            voices = questline.voices() or ["Someone"]
+            status, blurb = _offer(questline, read, cleared)
+            point = TalkPoint(
+                questline_id=questline.id,
+                label=questline.title,
+                status=status,
+                blurb=blurb,
+            )
+            rank = _OFFER_RANK[status]
+            for person in voices:
+                ensure(person)
+                talks[person].append(((rank, quest_index), point))
+        ranked: list[tuple[tuple[int, int], Encounter]] = []
+        for index, name in enumerate(order):
+            ordered = tuple(
+                item[1] for item in sorted(talks[name], key=lambda item: item[0])
+            )
+            rank = _OFFER_RANK[ordered[0].status] if ordered else len(_OFFER_RANK)
+            ranked.append(((rank, index), Encounter(person=name, talks=ordered)))
+        return [item[1] for item in sorted(ranked, key=lambda item: item[0])]
+
     def replace_questline(self, questline: Questline) -> None:
         """Swap a named quest for the written one, keeping its id."""
 
@@ -506,6 +587,32 @@ class Session(Model):
                 ):
                     return questline
         raise KeyError(miniboss_id)
+
+
+_OFFER_RANK: dict[OfferStatus, int] = {"in_progress": 0, "quest": 1, "replay": 2}
+
+
+def _offer(
+    questline: Questline, read: set[str], cleared: set[str]
+) -> tuple[OfferStatus, str]:
+    """How this quest should be introduced, and the line under the person's name.
+
+    A cleared quest stays available. Playing it again does not grant XP.
+    """
+
+    if questline.id in cleared:
+        return "replay", questline.summary
+    if not questline.written():
+        return "quest", questline.summary
+    pending = [dialog for dialog in questline.dialogs if dialog.id not in read]
+    if not pending:
+        boss = questline.miniboss
+        if boss is None:
+            return "quest", questline.summary
+        return "in_progress", boss.intro
+    if len(pending) == len(questline.dialogs):
+        return "quest", questline.summary
+    return "in_progress", pending[0].paragraphs[0]
 
 
 def parse_skill_list(raw: str) -> list[str]:
