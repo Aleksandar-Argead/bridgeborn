@@ -1,4 +1,4 @@
-"""The first screen. A mark in the middle, then onboarding or the character list."""
+"""The first screen. It reads the save, then opens the route that was waiting."""
 
 import flet as ft
 
@@ -9,6 +9,7 @@ from ui.widgets import body, screen
 class LobbyScreen:
     def __init__(self, host: Host) -> None:
         self.host = host
+        self.opening = False
 
     def build(self) -> ft.Control:
         return screen(
@@ -20,10 +21,22 @@ class LobbyScreen:
                 controls=[
                     ft.Icon(ft.Icons.API_ROUNDED, size=120, color=ft.Colors.AMBER),
                     ft.Text("Bridgeborn", size=32, weight=ft.FontWeight.W_600),
-                    body("Tap anywhere to enter", muted=True),
+                    body(
+                        "Opening your save…"
+                        if self.opening
+                        else "Tap anywhere to enter",
+                        muted=True,
+                    ),
                 ],
             )
         )
 
     async def enter(self) -> None:
-        await self.host.go(self.host.entry())
+        if self.opening:
+            return
+        self.opening = True
+        self.host.refresh()
+        if not self.host.roster_ready():
+            await self.host.load_roster()
+        waiting = self.host.path()
+        await self.host.go(self.host.entry() if waiting == "/" else waiting)

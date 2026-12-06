@@ -33,6 +33,15 @@ class _Host:
             return "/characters"
         return "/onboarding"
 
+    def path(self) -> str:
+        return "/"
+
+    def roster_ready(self) -> bool:
+        return True
+
+    async def load_roster(self) -> None:
+        return None
+
     async def go(self, route: str) -> None:
         return None
 
@@ -76,7 +85,9 @@ async def _open_zone(_: str) -> None:
 def test_world_map_offers_entry_only_inside_the_level_band() -> None:
     session = _session()
     assert session.world is not None
-    session.progress.completed_questline_ids.append(session.world.zones[0].questlines[0].id)
+    session.progress.completed_questline_ids.append(
+        session.world.zones[0].questlines[0].id
+    )
     locked = session.world.zones[0].questlines[0].model_copy(deep=True)
     locked.id = "quest-locked"
     locked.dialogs[0].id = "dialog-locked-a"

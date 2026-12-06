@@ -51,6 +51,15 @@ class Host(Protocol):
     def entry(self) -> str:
         """Where the lobby goes: onboarding, or the character list."""
 
+    def path(self) -> str:
+        """The route in the address bar, before it has been interpreted."""
+
+    def roster_ready(self) -> bool:
+        """Whether the save has been read. The lobby does that read."""
+
+    async def load_roster(self) -> None:
+        """Read the save into memory. Does not change the route."""
+
     async def go(self, route: str) -> None:
         """Push a route. The shell rebuilds the view stack from it."""
 

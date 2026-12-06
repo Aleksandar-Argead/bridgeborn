@@ -72,6 +72,7 @@ class Bridgeborn:
         self.level_text = ft.Text("", size=14)
         self.frame = ft.Container()
         self._frames: list[ft.Container] = []
+        self._roster_ready = False
 
     @property
     def session(self) -> Session | None:
@@ -98,13 +99,22 @@ class Bridgeborn:
         self.page.on_route_change = self.route_change
         self.page.on_view_pop = self.view_pop
         self.route_change()
+
+    async def load_roster(self) -> None:
         await self.store.ready(self.page)
         try:
             self.roster = await self.store.load()
+            self.load_error = None
         except SessionReadError as exc:
             self.roster = Roster()
             self.load_error = str(exc)
-        self.route_change()
+        self._roster_ready = True
+
+    def roster_ready(self) -> bool:
+        return self._roster_ready
+
+    def path(self) -> str:
+        return self._path()
 
     def play(self, suffix: str) -> str:
         character = self.roster.active()
@@ -118,6 +128,8 @@ class Bridgeborn:
         return "/onboarding"
 
     async def go(self, route: str) -> None:
+        if not self._roster_ready:
+            await self.load_roster()
         if self._path() == route:
             self.route_change()
             return
@@ -134,6 +146,9 @@ class Bridgeborn:
         self.page.show_dialog(ft.SnackBar(content=message))
 
     async def save_session(self) -> bool:
+        if self.load_error:
+            self.toast("The last save could not be read, so nothing was overwritten.")
+            return False
         try:
             await self.store.save(self.roster)
         except SessionWriteError as exc:
@@ -188,12 +203,18 @@ class Bridgeborn:
         """
 
         path = self._path()
+        if not self._roster_ready:
+            self._show([("/", LobbyScreen(self), False)])
+            return
         stack = self._stack(path)
         if stack is None:
             if path != "/":
-                self.page.navigate("/")
+                self.page.navigate(self.entry())
             return
 
+        self._show(stack)
+
+    def _show(self, stack: list[tuple[str, Screen, bool]]) -> None:
         self._frames = []
         self.page.views.clear()
         for route, screen, imply_back in stack:
@@ -319,9 +340,7 @@ class Bridgeborn:
 
     def _parts(
         self, route: ft.TemplateRoute
-    ) -> tuple[
-        str | None, str | None, str | None, int | None, str | None, str | None
-    ]:
+    ) -> tuple[str | None, str | None, str | None, int | None, str | None, str | None]:
         if route.match("/characters/:character_id/profile"):
             return route.character_id, None, None, None, None, "profile"
         if route.match("/characters/:character_id"):
@@ -416,9 +435,7 @@ class Bridgeborn:
         # Onboarding owns its footer, so the bottom inset would leave a gap under it.
         body = ft.SafeArea(
             expand=own_chrome,
-            avoid_intrusions_bottom=not (
-                route.startswith("/onboarding") or mapped
-            ),
+            avoid_intrusions_bottom=not (route.startswith("/onboarding") or mapped),
             content=frame,
         )
         if route == "/":

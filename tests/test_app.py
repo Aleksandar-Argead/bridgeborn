@@ -127,6 +127,32 @@ def test_two_characters_keep_separate_worlds() -> None:
     assert restored.session.world is not None
 
 
+def test_a_refresh_on_a_character_route_does_not_drop_them() -> None:
+    app, preferences = _app()
+    asyncio.run(app.start())
+    assert isinstance(app.screen, LobbyScreen)
+    asyncio.run(app.screen.enter())
+    asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
+    character_id = app.roster.characters[0].id
+    app.page.route = f"/characters/{character_id}/zone/missing"
+
+    restored, _ = _app(preferences=preferences)
+    restored.page.route = f"/characters/{character_id}"
+    asyncio.run(restored.start())
+    assert isinstance(restored.screen, LobbyScreen)
+    assert restored.roster.characters == []
+
+    asyncio.run(restored.screen.enter())
+
+    assert restored.page.route == f"/characters/{character_id}"
+    assert restored.roster.active() is not None
+    assert restored.roster.active().name == "Ada"
+    assert not any(
+        getattr(dialog, "content", None) == "That character is not on this device."
+        for dialog in restored.page.dialogs
+    )
+
+
 def test_narrow_viewport_is_not_locked_to_the_phone_width() -> None:
     app, _ = _app(width=390)
     asyncio.run(app.start())
@@ -204,6 +230,8 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
 
     restored, _ = _app(preferences=preferences)
     asyncio.run(restored.start())
+    assert isinstance(restored.screen, LobbyScreen)
+    asyncio.run(restored.screen.enter())
     assert restored.session is not None
     assert restored.session.progress.xp == app.session.progress.xp
     assert "quest-state" in restored.session.progress.completed_questline_ids
@@ -217,6 +245,7 @@ def test_npc_continue_opens_the_next_lesson() -> None:
     character_id = app.roster.active().id  # type: ignore[union-attr]
     assert app.session is not None
     app.session.complete_dialog("dialog-what")
+    asyncio.run(app.save_session())
 
     asyncio.run(app.go(f"/characters/{character_id}/zone/zone-state/npc/Ada"))
     assert isinstance(app.screen, NpcScreen)
