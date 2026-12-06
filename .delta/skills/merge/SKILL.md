@@ -1,4 +1,3 @@
-````markdown
 ---
 name: merge
 description: "Merge the current change into main on Aleksandar-Argead/bridgeborn. Use only when the user has asked to merge or land that change, including Merge Change or /merge. Do not use for review, preparation, or installing this skill."
@@ -44,7 +43,6 @@ Run git commands with `GIT_EDITOR=true` so Git cannot open an editor. Pass commi
    GIT_EDITOR=true git rev-parse HEAD origin/main
    GIT_EDITOR=true git log --oneline origin/main..HEAD
    ```
-````
 
 If the worktree is clean, `HEAD` contains no commits beyond `origin/main`, and there is nothing uncommitted to publish, stop. Report that there is nothing to merge and that nothing has merged.
 
