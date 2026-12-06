@@ -14,11 +14,12 @@ Android it is the app's own preferences.
 """
 
 import os
+from urllib.parse import quote, unquote
 
 import flet as ft
 from flet.utils.platform_utils import is_embedded
 
-from models import Roster, Session
+from models import Roster, Session, npc_visit
 from state import SessionReadError, SessionStore, SessionWriteError
 from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
@@ -26,6 +27,7 @@ from ui.forge import ForgeScreen
 from ui.host import OnboardingDraft, Screen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
+from ui.npc import NpcScreen
 from ui.onboarding import (
     CHARACTER,
     DOMAIN,
@@ -220,7 +222,9 @@ class Bridgeborn:
         if route.match("/characters"):
             return stack
 
-        character_id, zone_id, questline_id, dialog_index, leaf = self._parts(route)
+        character_id, zone_id, questline_id, dialog_index, npc_name, leaf = self._parts(
+            route
+        )
         if character_id is None or leaf is None:
             return None
         try:
@@ -256,6 +260,20 @@ class Bridgeborn:
         zone_route = f"{home}/zone/{zone_id}"
         stack.append((zone_route, ZoneScreen(self, zone_id), True))
         if leaf == "zone":
+            return stack
+
+        if leaf == "npc":
+            shown = unquote(npc_name or "")
+            if npc_visit(zone, shown, self.session.progress) is None:
+                self.toast("That person is not in this zone.")
+                return None
+            stack.append(
+                (
+                    f"{zone_route}/npc/{quote(shown, safe='')}",
+                    NpcScreen(self, zone_id, shown),
+                    True,
+                )
+            )
             return stack
 
         try:
@@ -300,38 +318,65 @@ class Bridgeborn:
 
     def _parts(
         self, route: ft.TemplateRoute
-    ) -> tuple[str | None, str | None, str | None, int | None, str | None]:
+    ) -> tuple[
+        str | None, str | None, str | None, int | None, str | None, str | None
+    ]:
         if route.match("/characters/:character_id/profile"):
-            return route.character_id, None, None, None, "profile"
+            return route.character_id, None, None, None, None, "profile"
         if route.match("/characters/:character_id"):
-            return route.character_id, None, None, None, "character"
+            return route.character_id, None, None, None, None, "character"
         if route.match(
             "/characters/:character_id/zone/:zone_id/:questline_id/dialog/:index"
         ):
             try:
                 index = int(route.index)
             except TypeError, ValueError:
-                return route.character_id, route.zone_id, route.questline_id, None, None
+                return (
+                    route.character_id,
+                    route.zone_id,
+                    route.questline_id,
+                    None,
+                    None,
+                    None,
+                )
             return (
                 route.character_id,
                 route.zone_id,
                 route.questline_id,
                 index,
+                None,
                 "dialog",
             )
         if route.match("/characters/:character_id/zone/:zone_id/:questline_id/boss"):
-            return route.character_id, route.zone_id, route.questline_id, None, "boss"
+            return (
+                route.character_id,
+                route.zone_id,
+                route.questline_id,
+                None,
+                None,
+                "boss",
+            )
+        if route.match("/characters/:character_id/zone/:zone_id/npc/:npc_name"):
+            return (
+                route.character_id,
+                route.zone_id,
+                None,
+                None,
+                route.npc_name,
+                "npc",
+            )
         if route.match("/characters/:character_id/zone/:zone_id/:questline_id"):
             return (
                 route.character_id,
                 route.zone_id,
                 route.questline_id,
                 None,
+                None,
                 "questline",
             )
         if route.match("/characters/:character_id/zone/:zone_id"):
-            return route.character_id, route.zone_id, None, None, "zone"
-        return None, None, None, None, None
+            return route.character_id, route.zone_id, None, None, None, "zone"
+        return None, None, None, None, None, None
 
     def _onboarding(
         self, stack: list[tuple[str, Screen, bool]], path: str
@@ -354,7 +399,10 @@ class Bridgeborn:
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
         forging = isinstance(screen, ForgeScreen)
         own_chrome = (
-            route in {"/", "/characters"} or route.startswith("/onboarding") or forging
+            route in {"/", "/characters"}
+            or route.startswith("/onboarding")
+            or forging
+            or isinstance(screen, NpcScreen)
         )
         frame = ft.Container(content=screen.build(), expand=own_chrome)
         self._frames.append(frame)

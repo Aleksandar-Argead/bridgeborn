@@ -4,6 +4,7 @@ from ui.dialog import DialogScreen
 from ui.forge import ForgeScreen
 from ui.host import Host, OnboardingDraft
 from ui.miniboss import MinibossScreen
+from ui.npc import NpcScreen
 from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
@@ -83,3 +84,8 @@ def test_screens_build_without_a_page() -> None:
         MinibossScreen(host, session.world.zones[0].id, questline.id).build()
         is not None
     )  # type: ignore[union-attr]
+    played: Host = _Host(session)  # type: ignore[assignment]
+    session.complete_dialog("dialog-what")
+    npc = NpcScreen(played, session.world.zones[0].id, "Ada")  # type: ignore[union-attr]
+    npc.open_topics.add("dialog-what")
+    assert npc.build() is not None

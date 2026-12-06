@@ -1,6 +1,6 @@
 # Work log
 
-Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D14.
+Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D15.
 
 ## About your build
 
@@ -27,3 +27,4 @@ Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log 
 - [D11](D11.md). Open on a lobby, then onboarding or the character list
 - [D12](D12.md). Name the world first, write a quest when it is opened
 - [D13](D13.md). Four zones, a prewritten cast, unlock in order
+- [D14](D14.md). Talk to a person, then open their quest

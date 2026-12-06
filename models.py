@@ -6,6 +6,7 @@ level sits inside that zone's range.
 """
 
 import secrets
+from dataclasses import dataclass
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -105,6 +106,27 @@ class Questline(Model):
         return bool(self.dialogs) and self.miniboss is not None
 
 
+def quest_speakers(quest: Questline) -> list[str]:
+    """People who can offer this quest, speakers first.
+
+    A forge result names speakers before the lessons exist. A written quest
+    also speaks through its dialogs, and an older quest may only have npc_name.
+    """
+
+    names: list[str] = []
+
+    def add(name: str | None) -> None:
+        if name and name not in names:
+            names.append(name)
+
+    for name in quest.speakers:
+        add(name)
+    for dialog in quest.dialogs:
+        add(dialog.npc_name)
+    add(quest.npc_name)
+    return names
+
+
 class Zone(Model):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
@@ -156,6 +178,212 @@ class Progress(Model):
     completed_dialog_ids: list[str] = Field(default_factory=list)
     completed_questline_ids: list[str] = Field(default_factory=list)
     completed_miniboss_ids: list[str] = Field(default_factory=list)
+
+
+NpcQuestStatus = Literal["cleared", "in_progress", "available", "named"]
+
+
+@dataclass(frozen=True)
+class NpcQuestOffer:
+    """One quest this person can talk about, in the order the zone listed it."""
+
+    questline_id: str
+    title: str
+    summary: str
+    status: NpcQuestStatus
+    beat: int
+    beats: int
+    xp: int
+
+
+@dataclass(frozen=True)
+class NpcTopic:
+    """A lesson this person already gave. Unread lessons stay on the quest."""
+
+    dialog_id: str
+    prompt: str
+    answer: str
+
+
+@dataclass(frozen=True)
+class NpcVisit:
+    name: str
+    role: str
+    greeting: str
+    quests: tuple[NpcQuestOffer, ...]
+    topics: tuple[NpcTopic, ...]
+
+
+@dataclass(frozen=True)
+class NpcStep:
+    """The next screen for a quest: its page, the next lesson, or the miniboss."""
+
+    kind: Literal["questline", "dialog", "boss"]
+    index: int = 0
+
+
+def people_in(zone: Zone) -> list[str]:
+    """Everyone you can talk to here: the seated cast, then anyone a quest names."""
+
+    names: list[str] = []
+
+    def add(name: str) -> None:
+        if name not in names:
+            names.append(name)
+
+    for name in zone.people:
+        add(name)
+    for quest in zone.questlines:
+        for name in quest_speakers(quest):
+            add(name)
+    return names
+
+
+def npc_visit(zone: Zone, name: str, progress: Progress) -> NpcVisit | None:
+    """What this person can offer. None when they are not in the zone."""
+
+    if name not in people_in(zone):
+        return None
+    offers = [
+        _quest_offer(quest, progress)
+        for quest in zone.questlines
+        if name in quest_speakers(quest)
+    ]
+    offers.sort(key=lambda offer: _STATUS_ORDER[offer.status])
+    return NpcVisit(
+        name=name,
+        role=_role(zone, offers),
+        greeting=_greeting(zone, offers),
+        quests=tuple(offers),
+        topics=tuple(_topics(zone, name, progress)),
+    )
+
+
+def quest_step(quest: Questline, progress: Progress) -> NpcStep:
+    """Where Continue goes. View always opens the quest page instead."""
+
+    if not quest.written():
+        return NpcStep("questline")
+    for index, dialog in enumerate(quest.dialogs):
+        if dialog.id not in progress.completed_dialog_ids:
+            return NpcStep("dialog", index)
+    if (
+        quest.miniboss is not None
+        and quest.miniboss.id not in progress.completed_miniboss_ids
+    ):
+        return NpcStep("boss")
+    return NpcStep("questline")
+
+
+_STATUS_ORDER: dict[NpcQuestStatus, int] = {
+    "in_progress": 0,
+    "available": 1,
+    "named": 2,
+    "cleared": 3,
+}
+
+
+def _quest_offer(quest: Questline, progress: Progress) -> NpcQuestOffer:
+    status = _quest_status(quest, progress)
+    beat, beats = _beats(quest, progress)
+    return NpcQuestOffer(
+        questline_id=quest.id,
+        title=quest.title,
+        summary=quest.summary,
+        status=status,
+        beat=beat,
+        beats=beats,
+        xp=0 if status in {"cleared", "named"} else _remaining_xp(quest, progress),
+    )
+
+
+def _quest_status(quest: Questline, progress: Progress) -> NpcQuestStatus:
+    if quest.id in progress.completed_questline_ids:
+        return "cleared"
+    if not quest.written():
+        return "named"
+    started = any(
+        dialog.id in progress.completed_dialog_ids for dialog in quest.dialogs
+    )
+    boss_done = (
+        quest.miniboss is not None
+        and quest.miniboss.id in progress.completed_miniboss_ids
+    )
+    if started or boss_done:
+        return "in_progress"
+    return "available"
+
+
+def _beats(quest: Questline, progress: Progress) -> tuple[int, int]:
+    if not quest.written() or quest.miniboss is None:
+        return 0, 0
+    beat = sum(
+        dialog.id in progress.completed_dialog_ids for dialog in quest.dialogs
+    )
+    if quest.miniboss.id in progress.completed_miniboss_ids:
+        beat += 1
+    return beat, len(quest.dialogs) + 1
+
+
+def _remaining_xp(quest: Questline, progress: Progress) -> int:
+    if not quest.written() or quest.miniboss is None:
+        return 0
+    xp = DIALOG_XP * sum(
+        dialog.id not in progress.completed_dialog_ids for dialog in quest.dialogs
+    )
+    if quest.miniboss.id not in progress.completed_miniboss_ids:
+        xp += MINIBOSS_XP
+    return xp
+
+
+def _role(zone: Zone, offers: list[NpcQuestOffer]) -> str:
+    for status in ("in_progress", "available", "named", "cleared"):
+        for offer in offers:
+            if offer.status == status:
+                return offer.title
+    return zone.name
+
+
+def _greeting(zone: Zone, offers: list[NpcQuestOffer]) -> str:
+    for offer in offers:
+        if offer.status == "in_progress":
+            return f"You are partway through {offer.title}. {offer.summary}"
+    for offer in offers:
+        if offer.status == "available":
+            return offer.summary
+    for offer in offers:
+        if offer.status == "named":
+            return f"{offer.summary} The lesson is written when you open it."
+    if any(offer.status == "cleared" for offer in offers):
+        return f"You already finished what I teach in {zone.name}."
+    return f"I have nothing to teach in {zone.name} yet."
+
+
+def _topics(zone: Zone, name: str, progress: Progress) -> list[NpcTopic]:
+    topics: list[NpcTopic] = []
+    completed = set(progress.completed_dialog_ids)
+    for quest in zone.questlines:
+        theirs = [dialog for dialog in quest.dialogs if dialog.npc_name == name]
+        for dialog in theirs:
+            if dialog.id not in completed:
+                continue
+            if len(theirs) == 1:
+                prompt = f"Ask: {quest.title}"
+            else:
+                number = quest.dialogs.index(dialog) + 1
+                prompt = f"Ask: {quest.title}, lesson {number}"
+            parts: list[str] = []
+            if dialog.familiarity_anchor:
+                parts.append(dialog.familiarity_anchor)
+            parts.extend(dialog.paragraphs)
+            topics.append(
+                NpcTopic(
+                    dialog_id=dialog.id,
+                    prompt=prompt,
+                    answer="\n\n".join(parts),
+                )
+            )
+    return topics
 
 
 class ProgressionError(Exception):

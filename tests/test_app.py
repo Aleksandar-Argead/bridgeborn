@@ -12,6 +12,7 @@ from ui.dialog import DialogScreen
 from ui.forge import ForgeScreen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
+from ui.npc import NpcScreen
 from ui.onboarding import StackScreen
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
@@ -172,7 +173,13 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
         f"/characters/{character_id}",
         f"/characters/{character_id}/zone/zone-state",
     ]
-    asyncio.run(app.screen.open_questline("quest-state"))
+    asyncio.run(app.screen.open_npc("Nobody"))
+    assert app.page.dialogs[-1].content == "That person is not in this zone."  # type: ignore[attr-defined]
+    assert isinstance(app.screen, ZoneScreen)
+
+    asyncio.run(app.screen.open_npc("Ada"))
+    assert isinstance(app.screen, NpcScreen)
+    asyncio.run(app.screen.open_quest("quest-state"))
     assert isinstance(app.screen, QuestlineScreen)
     asyncio.run(app.screen.open_dialog(1))
     assert app.page.dialogs[-1].content == "Read the previous lesson first."  # type: ignore[attr-defined]
@@ -199,6 +206,22 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
     assert restored.session is not None
     assert restored.session.progress.xp == app.session.progress.xp
     assert "quest-state" in restored.session.progress.completed_questline_ids
+
+
+def test_npc_continue_opens_the_next_lesson() -> None:
+    app, _ = _app()
+    asyncio.run(app.start())
+    app.session = _session()
+    asyncio.run(app.save_session())
+    character_id = app.roster.active().id  # type: ignore[union-attr]
+    assert app.session is not None
+    app.session.complete_dialog("dialog-what")
+
+    asyncio.run(app.go(f"/characters/{character_id}/zone/zone-state/npc/Ada"))
+    assert isinstance(app.screen, NpcScreen)
+    asyncio.run(app.screen.continue_quest("quest-state"))
+    assert isinstance(app.screen, DialogScreen)
+    assert app.screen.index == 1
 
 
 def test_embedded_phone_uses_the_native_view(monkeypatch) -> None:

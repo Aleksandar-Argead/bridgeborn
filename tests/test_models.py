@@ -15,7 +15,10 @@ from models import (
     TeachingDialog,
     World,
     Zone,
+    npc_visit,
     parse_skill_list,
+    people_in,
+    quest_step,
 )
 
 
@@ -178,6 +181,66 @@ def test_miniboss_waits_for_dialogs() -> None:
     session.complete_dialog("dialog-what")
     session.complete_dialog("dialog-how")
     assert session.complete_miniboss("boss-state") is True
+
+
+def test_npc_visit_offers_quests_and_keeps_unread_lessons() -> None:
+    session = _session()
+    zone = session.world.zones[0]  # type: ignore[union-attr]
+    zone.people = ["Ada", "Bea"]
+    zone.questlines.append(
+        Questline(
+            id="quest-hooks",
+            title="Custom Hooks",
+            summary="Reuse logic.",
+            speakers=["Ada"],
+        )
+    )
+
+    assert people_in(zone) == ["Ada", "Bea"]
+    assert npc_visit(zone, "Nobody", session.progress) is None
+
+    idle = npc_visit(zone, "Bea", session.progress)
+    assert idle is not None
+    assert idle.quests == ()
+    assert idle.topics == ()
+    assert "nothing to teach" in idle.greeting
+
+    visit = npc_visit(zone, "Ada", session.progress)
+    assert visit is not None
+    assert [offer.status for offer in visit.quests] == ["available", "named"]
+    assert visit.quests[0].xp == DIALOG_XP * 2 + MINIBOSS_XP
+    assert visit.quests[0].beat == 0
+    assert visit.quests[0].beats == 3
+    assert visit.quests[1].xp == 0
+    assert visit.topics == ()
+    assert visit.role == "useState"
+    assert visit.greeting == "Hold a value across renders."
+    assert quest_step(zone.questlines[0], session.progress).kind == "dialog"
+    assert quest_step(zone.questlines[0], session.progress).index == 0
+    assert quest_step(zone.questlines[1], session.progress).kind == "questline"
+
+    session.complete_dialog("dialog-what")
+    started = npc_visit(zone, "Ada", session.progress)
+    assert started is not None
+    assert started.quests[0].status == "in_progress"
+    assert started.quests[0].beat == 1
+    assert started.quests[0].xp == DIALOG_XP + MINIBOSS_XP
+    assert started.greeting.startswith("You are partway through useState.")
+    assert started.topics[0].prompt == "Ask: useState, lesson 1"
+    assert "State is the memory" in started.topics[0].answer
+    assert "Like a variable" not in started.topics[0].answer
+    assert quest_step(zone.questlines[0], session.progress).index == 1
+
+    session.complete_dialog("dialog-how")
+    session.complete_miniboss("boss-state")
+    done = npc_visit(zone, "Ada", session.progress)
+    assert done is not None
+    assert [offer.title for offer in done.quests] == ["Custom Hooks", "useState"]
+    assert done.quests[1].status == "cleared"
+    assert done.quests[1].xp == 0
+    assert done.topics[1].prompt == "Ask: useState, lesson 2"
+    assert done.topics[1].answer.startswith("Like a variable")
+    assert quest_step(zone.questlines[0], session.progress).kind == "questline"
     assert session.progress.xp == DIALOG_XP * 2 + MINIBOSS_XP
     assert "quest-state" in session.progress.completed_questline_ids
     assert session.complete_miniboss("boss-state") is False

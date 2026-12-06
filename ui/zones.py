@@ -1,9 +1,11 @@
 """Zone list and the questlines inside one zone."""
 
+from urllib.parse import quote
+
 import flet as ft
 
 from generator import GenerationError, generate_world
-from models import Session, Zone
+from models import Session, Zone, npc_visit, people_in
 from ui.host import Host
 from ui.widgets import (
     bind,
@@ -160,8 +162,21 @@ class ZoneScreen:
         closed = session.closed_reason(zone.id)
         if closed:
             controls.append(notice(closed))
-        if zone.people:
-            controls.append(body("People here: " + ", ".join(zone.people), muted=True))
+        people = people_in(zone)
+        if people:
+            controls.append(body("People", muted=True))
+        for name in people:
+
+            async def open_person(_: ft.ControlEvent, npc_name: str = name) -> None:
+                await self.open_npc(npc_name)
+
+            controls.append(
+                card(
+                    ft.Text(name, size=20, weight=ft.FontWeight.W_600),
+                    body("Talk", muted=True),
+                    on_click=open_person if closed is None else None,
+                )
+            )
         for questline in zone.questlines:
             if questline.id in session.progress.completed_questline_ids:
                 status = "Cleared"
@@ -185,6 +200,27 @@ class ZoneScreen:
             )
         controls.append(text_button("Back to zones", bind(self._back)))
         return screen(*controls)
+
+    async def open_npc(self, name: str) -> None:
+        session = self.host.session
+        if session is None or session.world is None:
+            await self.host.go(self.host.play(""))
+            return
+        try:
+            zone = session.find_zone(self.zone_id)
+        except KeyError:
+            self.host.toast("That zone is not in this world.")
+            return
+        closed = session.closed_reason(zone.id)
+        if closed:
+            self.host.toast(closed)
+            return
+        if npc_visit(zone, name, session.progress) is None:
+            self.host.toast("That person is not in this zone.")
+            return
+        await self.host.go(
+            self.host.play(f"/zone/{self.zone_id}/npc/{quote(name, safe='')}")
+        )
 
     async def open_questline(self, questline_id: str) -> None:
         session = self.host.session
