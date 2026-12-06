@@ -126,7 +126,9 @@ def test_choice_must_exist() -> None:
 
 def test_world_round_trip_keeps_game_kind() -> None:
     restored = World.model_validate_json(_world().model_dump_json())
-    game = restored.zones[0].questlines[0].miniboss.games[0]
+    miniboss = restored.zones[0].questlines[0].miniboss
+    assert miniboss is not None
+    game = miniboss.games[0]
     assert isinstance(game, MultipleChoiceGame)
     assert game.kind == "multiple_choice"
 

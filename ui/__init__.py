@@ -1,1 +1,29 @@
-"""Flet screens for the Bridgeborn loop."""
+"""Flet screens for the Bridgeborn loop.
+
+Each screen owns its controls and the actions that leave it. Leaving a screen
+is a route change. The shell in `main.py` rebuilds `page.views` from `page.route`.
+"""
+
+from ui.characters import CharactersScreen
+from ui.dialog import DialogScreen
+from ui.lobby import LobbyScreen
+from ui.miniboss import MinibossScreen
+from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
+from ui.questline import QuestlineScreen
+from ui.start import StartScreen
+from ui.zones import ZoneScreen, ZonesScreen
+
+__all__ = [
+    "CharactersScreen",
+    "DialogScreen",
+    "LobbyScreen",
+    "CharacterScreen",
+    "DomainScreen",
+    "GoalScreen",
+    "StackScreen",
+    "MinibossScreen",
+    "QuestlineScreen",
+    "StartScreen",
+    "ZoneScreen",
+    "ZonesScreen",
+]

@@ -5,7 +5,9 @@ and a new level every 100 XP. A zone can be entered only when the player's
 level sits inside that zone's range.
 """
 
+import secrets
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing_extensions import Self
@@ -73,11 +75,34 @@ class Miniboss(Model):
 
 
 class Questline(Model):
+    """A named quest. Dialogs and the miniboss are absent until it is written.
+
+    A forge call only names the quest. Writing it is a later call, made when the
+    player opens it, so quests they never play are never sent to a model.
+    """
+
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     summary: str = Field(min_length=1)
-    dialogs: list[TeachingDialog] = Field(min_length=2, max_length=3)
-    miniboss: Miniboss
+    npc_name: str | None = None
+    speakers: list[str] = Field(default_factory=list)
+    dialogs: list[TeachingDialog] = Field(default_factory=list)
+    miniboss: Miniboss | None = None
+
+    @model_validator(mode="after")
+    def content_is_complete_or_absent(self) -> Self:
+        if not self.dialogs and self.miniboss is None:
+            return self
+        if self.miniboss is None or not 2 <= len(self.dialogs) <= 3:
+            raise ValueError("a written questline needs 2 or 3 dialogs and a miniboss")
+        if self.speakers and any(
+            dialog.npc_name not in self.speakers for dialog in self.dialogs
+        ):
+            raise ValueError("a written quest can only speak with its chosen people")
+        return self
+
+    def written(self) -> bool:
+        return bool(self.dialogs) and self.miniboss is not None
 
 
 class Zone(Model):
@@ -87,6 +112,7 @@ class Zone(Model):
     min_level: int = Field(ge=1)
     max_level: int = Field(ge=1)
     questlines: list[Questline] = Field(min_length=1)
+    people: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def level_range_is_ordered(self) -> Self:
@@ -110,8 +136,9 @@ class World(Model):
             for questline in zone.questlines:
                 ids.append(questline.id)
                 ids.extend(dialog.id for dialog in questline.dialogs)
-                ids.append(questline.miniboss.id)
-                ids.extend(game.id for game in questline.miniboss.games)
+                if questline.miniboss is not None:
+                    ids.append(questline.miniboss.id)
+                    ids.extend(game.id for game in questline.miniboss.games)
         if len(ids) != len(set(ids)):
             raise ValueError("ids must be unique across the world")
         return self
@@ -148,11 +175,46 @@ class Session(Model):
     def xp_to_next_level(self) -> int:
         return XP_PER_LEVEL - (self.progress.xp % XP_PER_LEVEL)
 
+    def closed_reason(self, zone_id: str) -> str | None:
+        """Why this zone is shut, or None when it can be entered.
+
+        Zone order is the unlock order. The first zone opens with the world.
+        Each later zone opens when every quest in the previous one is cleared,
+        and only while the player's level is inside the zone's band.
+        """
+
+        world = self._require_world()
+        for index, zone in enumerate(world.zones):
+            if zone.id != zone_id:
+                continue
+            if index > 0:
+                previous = world.zones[index - 1]
+                unfinished = any(
+                    quest.id not in self.progress.completed_questline_ids
+                    for quest in previous.questlines
+                )
+                if unfinished:
+                    return f"Finish {previous.name} to open {zone.name}."
+            if not zone.allows(self.progress.level):
+                return f"{zone.name} is outside your level."
+            return None
+        raise KeyError(zone_id)
+
     def find_zone(self, zone_id: str) -> Zone:
         for zone in self._require_world().zones:
             if zone.id == zone_id:
                 return zone
         raise KeyError(zone_id)
+
+    def replace_questline(self, questline: Questline) -> None:
+        """Swap a named quest for the written one, keeping its id."""
+
+        for zone in self._require_world().zones:
+            for index, current in enumerate(zone.questlines):
+                if current.id == questline.id:
+                    zone.questlines[index] = questline
+                    return
+        raise KeyError(questline.id)
 
     def find_questline(self, questline_id: str) -> tuple[Zone, Questline]:
         for zone in self._require_world().zones:
@@ -210,10 +272,84 @@ class Session(Model):
     def _questline_for_miniboss(self, miniboss_id: str) -> Questline:
         for zone in self._require_world().zones:
             for questline in zone.questlines:
-                if questline.miniboss.id == miniboss_id:
+                if (
+                    questline.miniboss is not None
+                    and questline.miniboss.id == miniboss_id
+                ):
                     return questline
         raise KeyError(miniboss_id)
 
 
 def parse_skill_list(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+class Character(Model):
+    """One player. The world, the quests, and the progress belong to them alone."""
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    session: Session
+    avatar: str | None = None
+
+    def portrait(self) -> str:
+        """The saved DiceBear portrait, or its URL if it was not fetched yet."""
+
+        return self.avatar or portrait_url(self.name)
+
+
+def portrait_url(name: str) -> str:
+    seed = quote(name.strip() or "hero")
+    return f"https://api.dicebear.com/11.x/lorelei/svg?seed={seed}"
+
+
+class Roster(Model):
+    """Every character saved on this device, and which one is open."""
+
+    characters: list[Character] = Field(default_factory=list)
+    active_id: str | None = None
+
+    @model_validator(mode="after")
+    def ids_are_unique_and_active_is_listed(self) -> Self:
+        ids = [character.id for character in self.characters]
+        if len(ids) != len(set(ids)):
+            raise ValueError("character ids must be unique")
+        if self.active_id is not None and self.active_id not in ids:
+            self.active_id = None
+        return self
+
+    def active(self) -> Character | None:
+        if self.active_id is None:
+            return None
+        return self.find(self.active_id)
+
+    def find(self, character_id: str) -> Character:
+        for character in self.characters:
+            if character.id == character_id:
+                return character
+        raise KeyError(character_id)
+
+    def add(
+        self, name: str, profile: PlayerProfile, avatar: str | None = None
+    ) -> Character:
+        """Open a new character. Their world starts empty."""
+        taken = {character.id for character in self.characters}
+        character_id = secrets.token_hex(4)
+        while character_id in taken:
+            character_id = secrets.token_hex(4)
+        character = Character(
+            id=character_id,
+            name=name.strip(),
+            session=Session(profile=profile),
+            avatar=avatar,
+        )
+        self.characters.append(character)
+        self.active_id = character.id
+        return character
+
+    def remove(self, character_id: str) -> None:
+        self.characters = [
+            character for character in self.characters if character.id != character_id
+        ]
+        if self.active_id == character_id:
+            self.active_id = None

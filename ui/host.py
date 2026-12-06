@@ -1,0 +1,70 @@
+"""What a screen can ask the shell to do.
+
+Screens own their controls and their actions. They do not own the page, the
+saved roster, or the view stack. The roster is the source of truth: each
+character holds their own world and progress, and a screen only reads the
+character the current route opened.
+"""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+import flet as ft
+
+from models import Roster, Session
+
+
+@dataclass
+class OnboardingDraft:
+    """Answers collected across the four onboarding screens."""
+
+    skills: str = ""
+    domain: str = ""
+    goal: str = ""
+    name: str = ""
+    avatar: str | None = None
+    error: str | None = None
+
+    def clear(self) -> None:
+        self.skills = ""
+        self.domain = ""
+        self.goal = ""
+        self.name = ""
+        self.avatar = None
+        self.error = None
+
+
+class Screen(Protocol):
+    def build(self) -> ft.Control:
+        """Return the controls for this screen."""
+
+
+class Host(Protocol):
+    page: ft.Page
+    roster: Roster
+    session: Session | None
+    draft: OnboardingDraft
+
+    def play(self, suffix: str) -> str:
+        """A route under the character this screen is playing, or onboarding if none."""
+
+    def entry(self) -> str:
+        """Where the lobby goes: onboarding, or the character list."""
+
+    async def go(self, route: str) -> None:
+        """Push a route. The shell rebuilds the view stack from it."""
+
+    def refresh(self) -> None:
+        """Rebuild the screen that is already showing, without changing the route."""
+
+    def toast(self, message: str) -> None:
+        """Show a short message without leaving the screen."""
+
+    async def save_session(self) -> bool:
+        """Write the roster. Return False when the store refuses."""
+
+    def confirm_delete(self, character_id: str) -> None:
+        """Ask before deleting one character. The others stay."""
+
+    async def clear_session(self) -> None:
+        """Drop the saved roster and return to the character list."""
