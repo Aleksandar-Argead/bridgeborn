@@ -4,6 +4,9 @@ name: merge
 description: "Merge the current change into main on Aleksandar-Argead/bridgeborn. Use only when the user has asked to merge or land that change, including Merge Change or /merge. Do not use for review, preparation, or installing this skill."
 type: workflow
 lifecycle: active
+disable-model-invocation: true
+metadata:
+  delta-action: land
 ---
 
 # Merge
