@@ -101,8 +101,9 @@ class ZonesScreen:
         except KeyError:
             self.host.toast("That zone is not in this world.")
             return
-        if not zone.allows(session.progress.level):
-            self.host.toast(f"{zone.name} is outside your level.")
+        closed = session.closed_reason(zone_id)
+        if closed:
+            self.host.toast(closed)
             return
         await self.host.go(self.host.play(f"/zone/{zone_id}"))
 
@@ -118,11 +119,13 @@ class ZonesScreen:
             self.host.confirm_delete(character.id)
 
     def _zone_card(self, zone: Zone, level: int) -> ft.Control:
-        open_ok = zone.allows(level)
+        session = self.host.session
+        closed = session.closed_reason(zone.id) if session and session.world else None
+        open_ok = closed is None and zone.allows(level)
         status = (
             f"{len(zone.questlines)} questlines"
             if open_ok
-            else f"Locked · level {zone.min_level}–{zone.max_level}"
+            else "Locked · finish the previous zone"
         )
 
         async def open_zone(_: ft.ControlEvent) -> None:
@@ -154,13 +157,11 @@ class ZoneScreen:
             body(zone.description),
             body(f"Level {zone.min_level}–{zone.max_level}", muted=True),
         ]
-        if not zone.allows(session.progress.level):
-            controls.append(
-                notice(
-                    f"Your level is {session.progress.level}. "
-                    f"This zone opens from {zone.min_level} to {zone.max_level}."
-                )
-            )
+        closed = session.closed_reason(zone.id)
+        if closed:
+            controls.append(notice(closed))
+        if zone.people:
+            controls.append(body("People here: " + ", ".join(zone.people), muted=True))
         for questline in zone.questlines:
             if questline.id in session.progress.completed_questline_ids:
                 status = "Cleared"
@@ -179,9 +180,7 @@ class ZoneScreen:
                     ft.Text(questline.title, size=20, weight=ft.FontWeight.W_600),
                     body(questline.summary),
                     body(status, muted=True),
-                    on_click=open_questline
-                    if zone.allows(session.progress.level)
-                    else None,
+                    on_click=open_questline if closed is None else None,
                 )
             )
         controls.append(text_button("Back to zones", bind(self._back)))
@@ -197,8 +196,9 @@ class ZoneScreen:
         except KeyError:
             self.host.toast("That questline is not in this world.")
             return
-        if not zone.allows(session.progress.level):
-            self.host.toast(f"{zone.name} is outside your level.")
+        closed = session.closed_reason(zone.id)
+        if closed:
+            self.host.toast(closed)
             return
         await self.host.go(self.host.play(f"/zone/{zone.id}/{questline_id}"))
 

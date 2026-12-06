@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from generator import (
+    ZONE_CASTS,
     GenerationError,
     QuestStub,
     WorldOutline,
@@ -37,30 +38,31 @@ def test_an_unnamed_quest_is_valid_without_lessons() -> None:
     assert quest.written() is False
 
 
-def test_outline_maps_to_a_world_of_unwritten_quests() -> None:
-    world = map_outline(
-        WorldOutline(
-            title="The crossing",
-            zones=[
-                ZoneStub(
-                    id="zone-one",
-                    name="One",
-                    description="The first zone.",
-                    min_level=1,
-                    max_level=2,
-                    questlines=[
-                        QuestStub(
-                            id="quest-one",
-                            title="One quest",
-                            summary="A named quest.",
-                            npc_name="Ada",
-                        )
-                    ],
+def test_outline_maps_to_four_zones_with_a_fixed_cast() -> None:
+    def stub(index: int) -> ZoneStub:
+        return ZoneStub(
+            id=f"zone-{index}",
+            name=f"Zone {index}",
+            description="A named zone.",
+            min_level=1,
+            max_level=2,
+            questlines=[
+                QuestStub(
+                    id=f"quest-{index}",
+                    title=f"Quest {index}",
+                    summary="A named quest.",
+                    speakers=[ZONE_CASTS[index][0], "Nobody"],
                 )
             ],
         )
+
+    world = map_outline(
+        WorldOutline(title="The crossing", zones=[stub(index) for index in range(4)])
     )
+
+    assert len(world.zones) == 4
+    assert world.zones[0].people[0] == "Mira"
+    assert len(world.zones[0].people) == 10
     quest = world.zones[0].questlines[0]
-    assert quest.dialogs == []
-    assert quest.miniboss is None
+    assert quest.speakers == ["Mira"]
     assert quest.written() is False

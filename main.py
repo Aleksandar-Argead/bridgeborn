@@ -17,12 +17,12 @@ import os
 
 import flet as ft
 from flet.utils.platform_utils import is_embedded
-from ui.forge import ForgeScreen
 
 from models import Roster, Session
 from state import SessionReadError, SessionStore, SessionWriteError
 from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
+from ui.forge import ForgeScreen
 from ui.host import OnboardingDraft, Screen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
@@ -249,8 +249,9 @@ class Bridgeborn:
         except KeyError:
             self.toast("That zone is not in this world.")
             return None
-        if not zone.allows(self.session.progress.level):
-            self.toast(f"{zone.name} is outside your level.")
+        closed = self.session.closed_reason(zone_id)
+        if closed:
+            self.toast(closed)
             return None
         zone_route = f"{home}/zone/{zone_id}"
         stack.append((zone_route, ZoneScreen(self, zone_id), True))

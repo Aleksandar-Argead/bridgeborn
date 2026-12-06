@@ -85,6 +85,7 @@ class Questline(Model):
     title: str = Field(min_length=1)
     summary: str = Field(min_length=1)
     npc_name: str | None = None
+    speakers: list[str] = Field(default_factory=list)
     dialogs: list[TeachingDialog] = Field(default_factory=list)
     miniboss: Miniboss | None = None
 
@@ -94,6 +95,10 @@ class Questline(Model):
             return self
         if self.miniboss is None or not 2 <= len(self.dialogs) <= 3:
             raise ValueError("a written questline needs 2 or 3 dialogs and a miniboss")
+        if self.speakers and any(
+            dialog.npc_name not in self.speakers for dialog in self.dialogs
+        ):
+            raise ValueError("a written quest can only speak with its chosen people")
         return self
 
     def written(self) -> bool:
@@ -107,6 +112,7 @@ class Zone(Model):
     min_level: int = Field(ge=1)
     max_level: int = Field(ge=1)
     questlines: list[Questline] = Field(min_length=1)
+    people: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def level_range_is_ordered(self) -> Self:
@@ -168,6 +174,31 @@ class Session(Model):
 
     def xp_to_next_level(self) -> int:
         return XP_PER_LEVEL - (self.progress.xp % XP_PER_LEVEL)
+
+    def closed_reason(self, zone_id: str) -> str | None:
+        """Why this zone is shut, or None when it can be entered.
+
+        Zone order is the unlock order. The first zone opens with the world.
+        Each later zone opens when every quest in the previous one is cleared,
+        and only while the player's level is inside the zone's band.
+        """
+
+        world = self._require_world()
+        for index, zone in enumerate(world.zones):
+            if zone.id != zone_id:
+                continue
+            if index > 0:
+                previous = world.zones[index - 1]
+                unfinished = any(
+                    quest.id not in self.progress.completed_questline_ids
+                    for quest in previous.questlines
+                )
+                if unfinished:
+                    return f"Finish {previous.name} to open {zone.name}."
+            if not zone.allows(self.progress.level):
+                return f"{zone.name} is outside your level."
+            return None
+        raise KeyError(zone_id)
 
     def find_zone(self, zone_id: str) -> Zone:
         for zone in self._require_world().zones:

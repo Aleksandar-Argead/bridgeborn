@@ -23,14 +23,47 @@ class GenerationError(Exception):
 
 
 FORGE_STEPS = 3
+ZONE_COUNT = 4
+CAST_SIZE = 10
+
+# Ten people per zone, in zone order. The model names quests. It does not name
+# people. A quest may only send the player to talk to someone on its zone's list.
+ZONE_CASTS: tuple[tuple[str, ...], ...] = (
+    (
+        "Mira",
+        "Calder",
+        "Nia",
+        "Oren",
+        "Sable",
+        "Jun",
+        "Petra",
+        "Hollis",
+        "Vesper",
+        "Bram",
+    ),
+    (
+        "Idris",
+        "Lumen",
+        "Cass",
+        "Rowe",
+        "Nyx",
+        "Torin",
+        "Elspeth",
+        "Quill",
+        "Maren",
+        "Soren",
+    ),
+    ("Anwen", "Brigg", "Cleo", "Dax", "Esme", "Faro", "Gwen", "Hart", "Ivo", "Joss"),
+    ("Kira", "Lark", "Moss", "Nell", "Opal", "Pax", "Rhee", "Shae", "Tam", "Ulric"),
+)
 
 
 def forge_step_label(profile: PlayerProfile, index: int) -> str:
     skill = profile.skills[0]
     labels = (
-        f"Map {skill} toward {profile.goal}",
-        "Name the zones and the quests",
-        "Map them into one world",
+        f"Name four concepts from {skill} toward {profile.goal}",
+        "Name four zones and the quests in each",
+        "Seat the prewritten cast and map the world",
     )
     return labels[index]
 
@@ -41,7 +74,7 @@ class QuestStub(Model):
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     summary: str = Field(min_length=1)
-    npc_name: str = Field(min_length=1)
+    speakers: list[str] = Field(min_length=1)
 
 
 class ZoneStub(Model):
@@ -57,7 +90,7 @@ class WorldOutline(Model):
     """The small shape a forge call must return. No dialogs, no minibosses."""
 
     title: str = Field(min_length=1)
-    zones: list[ZoneStub] = Field(min_length=1, max_length=2)
+    zones: list[ZoneStub] = Field(min_length=ZONE_COUNT, max_length=ZONE_COUNT)
 
 
 def map_outline(outline: WorldOutline) -> World:
@@ -72,19 +105,27 @@ def map_outline(outline: WorldOutline) -> World:
                 description=zone.description,
                 min_level=zone.min_level,
                 max_level=zone.max_level,
+                people=list(cast),
                 questlines=[
                     Questline(
                         id=quest.id,
                         title=quest.title,
                         summary=quest.summary,
-                        npc_name=quest.npc_name,
+                        speakers=_cast_speakers(quest.speakers, cast, quest.title),
                     )
                     for quest in zone.questlines
                 ],
             )
-            for zone in outline.zones
+            for zone, cast in zip(outline.zones, ZONE_CASTS, strict=True)
         ],
     )
+
+
+def _cast_speakers(speakers: list[str], cast: tuple[str, ...], title: str) -> list[str]:
+    chosen = [name for name in speakers if name in cast]
+    if not chosen:
+        raise GenerationError(f"{title} named nobody from that zone's cast.")
+    return chosen
 
 
 def _api_key() -> str:
@@ -97,24 +138,24 @@ def _api_key() -> str:
     return key
 
 
-async def generate_bridge(profile: PlayerProfile) -> str:
-    """One sentence that ties the player's stack to the goal.
+async def generate_concepts(profile: PlayerProfile) -> list[str]:
+    """Four concept names, one per zone, from the stack toward the goal.
 
-    The outline call uses it so later quests share one bridge. Not connected yet:
-    it checks the key and raises. There is no stand-in sentence.
+    Not connected yet. There is no stand-in list.
     """
     _api_key()
     raise GenerationError(
-        "The bridge call is not connected yet. "
+        "The concept call is not connected yet. "
         f"{profile.domain} toward {profile.goal} was not sent to a model."
     )
 
 
-async def generate_outline(profile: PlayerProfile, bridge: str) -> WorldOutline:
-    """Ask for zone and quest titles only. Not connected yet."""
+async def generate_outline(profile: PlayerProfile, concepts: list[str]) -> WorldOutline:
+    """Name four zones and the quests in each. People stay off this call."""
     _api_key()
     raise GenerationError(
-        f"The outline call is not connected yet. {bridge} was not sent to a model."
+        "The zone call is not connected yet. "
+        f"{', '.join(concepts)} was not sent to a model."
     )
 
 
@@ -151,8 +192,8 @@ async def forge_world(
     """
     _api_key()
     await on_step(0)
-    bridge = await generate_bridge(profile)
+    concepts = await generate_concepts(profile)
     await on_step(1)
-    outline = await generate_outline(profile, bridge)
+    outline = await generate_outline(profile, concepts)
     await on_step(2)
     return map_outline(outline)
