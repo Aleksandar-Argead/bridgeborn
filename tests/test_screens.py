@@ -1,11 +1,14 @@
 from models import PlayerProfile, Roster, Session
 from tests.test_models import _session
-from ui.dialog import build_dialog
-from ui.miniboss import build_miniboss
-from ui.questline import build_questline
-from ui.start import build_start
+from ui.dialog import DialogScreen
+from ui.forge import ForgeScreen
+from ui.host import Host, OnboardingDraft
+from ui.miniboss import MinibossScreen
+from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
+from ui.questline import QuestlineScreen
+from ui.start import StartScreen
 from ui.world import build_world
-from ui.zones import build_zone_detail, build_zones
+from ui.zones import ZoneScreen, ZonesScreen
 
 
 class _Host:
@@ -61,13 +64,23 @@ def _texts(control: object) -> list[str]:
     return found
 
 
+async def _noop() -> None:
+    return None
+
+
+async def _open_zone(_: str) -> None:
+    return None
+
+
 def test_world_map_offers_entry_only_inside_the_level_band() -> None:
     session = _session()
     assert session.world is not None
+    session.progress.completed_questline_ids.append(session.world.zones[0].questlines[0].id)
     locked = session.world.zones[0].questlines[0].model_copy(deep=True)
     locked.id = "quest-locked"
     locked.dialogs[0].id = "dialog-locked-a"
     locked.dialogs[1].id = "dialog-locked-b"
+    assert locked.miniboss is not None
     locked.miniboss.id = "boss-locked"
     locked.miniboss.games[0].id = "game-locked"
     session.world.zones.append(
@@ -85,7 +98,18 @@ def test_world_map_offers_entry_only_inside_the_level_band() -> None:
     )
 
     texts = _texts(
-        build_world(session, None, None, False, _noop, _open_zone, _noop, _noop, _noop)
+        build_world(
+            session,
+            None,
+            None,
+            False,
+            _noop,
+            _open_zone,
+            _noop,
+            _noop,
+            _noop,
+            _noop,
+        )
     )
     assert "WORLD MAP" in texts
     assert "0 / 100 XP" in texts
@@ -97,15 +121,17 @@ def test_screens_build_without_a_page() -> None:
     session = _session()
     host: Host = _Host(session)  # type: ignore[assignment]
     questline = session.world.zones[0].questlines[0]  # type: ignore[union-attr]
-    assert build_start(None, None, _save, None, None) is not None
-    assert (
-        build_zones(session, None, None, False, _noop, _open_zone, _noop, _noop)
-        is not None
-    )
-    assert (
-        build_world(session, None, None, False, _noop, _open_zone, _noop, _noop, _noop)
-        is not None
-    )
+    assert StartScreen(_Host()).build() is not None  # type: ignore[arg-type]
+    assert ForgeScreen(_Host()).build() is not None  # type: ignore[arg-type]
+    host = _Host()  # type: ignore[arg-type]
+    assert StackScreen(host).build() is not None
+    assert DomainScreen(host).build() is not None
+    assert GoalScreen(host).build() is not None
+    assert CharacterScreen(host).build() is not None
+    zones = ZonesScreen(host)
+    assert zones.build() is not None
+    zones.status = "Asking Grok…"
+    zones.generating = True
     empty = Session(
         profile=PlayerProfile(skills=["Go"], domain="services", goal="learn Rust")
     )
@@ -117,11 +143,7 @@ def test_screens_build_without_a_page() -> None:
         is not None
     )  # type: ignore[union-attr]
     assert (
-        build_world(empty, "Asking Grok…", None, True, _noop, _open_zone, _noop, _noop, _noop)
-        is not None
-    )
-    assert (
-        build_zone_detail(session, session.world.zones[0], _open_questline, _noop)  # type: ignore[union-attr]
+        DialogScreen(host, session.world.zones[0].id, questline.id, 0).build()
         is not None
     )  # type: ignore[union-attr]
     assert (

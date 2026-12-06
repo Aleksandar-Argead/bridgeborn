@@ -40,6 +40,7 @@ def build_world(
     on_hero: Action,
     on_clear: Action,
     on_quests: Action,
+    on_characters: Action,
 ) -> ft.Control:
     """World map matching the mobile layout: header, zone cards, bottom nav."""
     progress = session.progress
@@ -80,7 +81,16 @@ def build_world(
         )
 
     main_controls.append(
-        ft.TextButton(content="Start over", on_click=bind(on_clear))
+        ft.Row(
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            controls=[
+                ft.TextButton(content="Characters", on_click=bind(on_characters)),
+                ft.TextButton(
+                    content="Delete this character",
+                    on_click=bind(on_clear),
+                ),
+            ],
+        )
     )
 
     return ft.Column(
@@ -213,7 +223,7 @@ def _zone_card(
     session: Session,
     on_open_zone: OpenZone,
 ) -> ft.Control:
-    open_ok = zone.allows(level)
+    open_ok = session.closed_reason(zone.id) is None
     done = sum(
         questline.id in session.progress.completed_questline_ids
         for questline in zone.questlines
@@ -234,14 +244,17 @@ def _zone_card(
             font_family=MONO,
         )
     else:
-        header_right = _lock_chip(_lock_label(zone, level))
+        header_right = _lock_chip(_lock_label(session, zone, level))
 
     controls: list[ft.Control] = [
         ft.Row(
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
-                _chip(f"Lv {zone.min_level}\u2013{zone.max_level}", color=PRIMARY if active else ON_SURFACE),
+                _chip(
+                    f"Lv {zone.min_level}\u2013{zone.max_level}",
+                    color=PRIMARY if active else ON_SURFACE,
+                ),
                 header_right,
             ],
         ),
@@ -268,7 +281,11 @@ def _zone_card(
     )
 
 
-def _lock_label(zone: Zone, level: int) -> str:
+def _lock_label(session: Session, zone: Zone, level: int) -> str:
+    reason = session.closed_reason(zone.id) or ""
+    if reason.startswith("Finish "):
+        previous = reason.removeprefix("Finish ").split(" to open ", 1)[0]
+        return f"Finish {previous}"
     if level < zone.min_level:
         return f"Requires Lv {zone.min_level}"
     return f"Up to Lv {zone.max_level}"
@@ -302,8 +319,9 @@ def _active_zone_id(session: Session) -> str | None:
     """The open zone still in progress, or the first open zone if all are cleared."""
     if session.world is None:
         return None
-    level = session.progress.level
-    allowed = [zone for zone in session.world.zones if zone.allows(level)]
+    allowed = [
+        zone for zone in session.world.zones if session.closed_reason(zone.id) is None
+    ]
     for zone in allowed:
         if any(
             questline.id not in session.progress.completed_questline_ids

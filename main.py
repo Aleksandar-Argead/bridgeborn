@@ -20,12 +20,27 @@ from flet.utils.platform_utils import is_embedded
 
 from models import Roster, Session
 from state import SessionReadError, SessionStore, SessionWriteError
-from ui.dialog import build_dialog
-from ui.miniboss import build_miniboss
-from ui.questline import build_questline
-from ui.start import build_start
-from ui.world import DISPLAY, MONO, SURFACE, build_world
-from ui.zones import build_zone_detail
+from ui.characters import CharactersScreen
+from ui.dialog import DialogScreen
+from ui.forge import ForgeScreen
+from ui.host import OnboardingDraft, Screen
+from ui.lobby import LobbyScreen
+from ui.miniboss import MinibossScreen
+from ui.onboarding import (
+    CHARACTER,
+    DOMAIN,
+    GOAL,
+    STACK,
+    CharacterScreen,
+    DomainScreen,
+    GoalScreen,
+    StackScreen,
+)
+from ui.questline import QuestlineScreen
+from ui.start import StartScreen
+from ui.theme import SURFACE
+from ui.world import DISPLAY, MONO
+from ui.zones import ZoneScreen, ZonesScreen
 
 PHONE_WIDTH = 480
 WEB_PORT = 8550
@@ -53,12 +68,28 @@ class Bridgeborn:
         self.screen: Screen | None = None
         self.load_error: str | None = None
         self.level_text = ft.Text("", size=14)
-        self.body = ft.Column(
-            spacing=16,
-            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-        )
-        self.frame = ft.Container(content=self.body)
-        self.shell = ft.SafeArea(content=self.frame)
+        self.frame = ft.Container()
+        self._frames: list[ft.Container] = []
+
+    @property
+    def session(self) -> Session | None:
+        character = self.roster.active()
+        return character.session if character else None
+
+    @session.setter
+    def session(self, value: Session | None) -> None:
+        """Tests set the open character's world directly. A new session opens one."""
+
+        if value is None:
+            if self.roster.active_id is not None:
+                self.roster.remove(self.roster.active_id)
+            return
+        character = self.roster.active()
+        if character is None:
+            added = self.roster.add(value.profile.skills[0], value.profile)
+            added.session = value
+            return
+        character.session = value
 
     async def start(self) -> None:
         self._configure_page()
@@ -71,11 +102,7 @@ class Bridgeborn:
         except SessionReadError as exc:
             self.roster = Roster()
             self.load_error = str(exc)
-        self.page.add(self.shell)
-        if self.session is None:
-            self.show_start()
-        else:
-            self.show_zones()
+        self.route_change()
 
     def play(self, suffix: str) -> str:
         character = self.roster.active()
@@ -92,20 +119,7 @@ class Bridgeborn:
         if self._path() == route:
             self.route_change()
             return
-        self.show(
-            build_world(
-                self.session,
-                self.status,
-                self.error,
-                self._generating,
-                self.generate,
-                self.open_zone,
-                self.show_start,
-                self.confirm_clear,
-                self.show_quests,
-            ),
-            appbar=False,
-        )
+        await self.page.push_route(route)
 
     def refresh(self) -> None:
         if self.screen is None:
@@ -167,21 +181,22 @@ class Bridgeborn:
     def route_change(self, _: object | None = None) -> None:
         """Rebuild the view stack from the current route.
 
-    def show_quests(self) -> None:
-        self._toast("Open a zone to see its quests.")
+        `/` is always present. Deeper routes push a view per path level, so
+        back — AppBar, system, or browser — lands on the parent screen.
+        """
 
-    def show(self, control: ft.Control, *, appbar: bool = True) -> None:
-        # The world map draws its own header and bottom nav inside the phone frame.
-        self.page.padding = 16 if appbar else 0
-        self.page.scroll = ft.ScrollMode.AUTO if appbar else None
-        self.page.bgcolor = None if appbar else SURFACE
-        self.shell.expand = not appbar
-        self.frame.expand = not appbar
-        self.body.expand = not appbar
-        self.body.spacing = 16 if appbar else 0
-        if self.page.appbar is not None:
-            self.page.appbar.visible = appbar
-        self.body.controls = [control]
+        path = self._path()
+        stack = self._stack(path)
+        if stack is None:
+            if path != "/":
+                self.page.navigate("/")
+            return
+
+        self._frames = []
+        self.page.views.clear()
+        for route, screen, imply_back in stack:
+            self.page.views.append(self._view(route, screen, imply_back=imply_back))
+        self.screen = stack[-1][1]
         self._sync_chrome()
         self.page.update()
 
@@ -339,8 +354,9 @@ class Bridgeborn:
 
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
         forging = isinstance(screen, ForgeScreen)
+        mapped = forging or isinstance(screen, ZonesScreen)
         own_chrome = (
-            route in {"/", "/characters"} or route.startswith("/onboarding") or forging
+            route in {"/", "/characters"} or route.startswith("/onboarding") or mapped
         )
         frame = ft.Container(content=screen.build(), expand=own_chrome)
         self._frames.append(frame)
@@ -352,7 +368,7 @@ class Bridgeborn:
         body = ft.SafeArea(
             expand=own_chrome,
             avoid_intrusions_bottom=not (
-                route.startswith("/onboarding") or isinstance(screen, ForgeScreen)
+                route.startswith("/onboarding") or mapped
             ),
             content=frame,
         )
