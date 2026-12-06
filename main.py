@@ -39,6 +39,7 @@ from ui.onboarding import (
 from ui.questline import QuestlineScreen
 from ui.start import StartScreen
 from ui.theme import SURFACE
+from ui.world import DISPLAY, MONO
 from ui.zones import ZoneScreen, ZonesScreen
 
 PHONE_WIDTH = 480
@@ -353,8 +354,9 @@ class Bridgeborn:
 
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
         forging = isinstance(screen, ForgeScreen)
+        mapped = forging or isinstance(screen, ZonesScreen)
         own_chrome = (
-            route in {"/", "/characters"} or route.startswith("/onboarding") or forging
+            route in {"/", "/characters"} or route.startswith("/onboarding") or mapped
         )
         frame = ft.Container(content=screen.build(), expand=own_chrome)
         self._frames.append(frame)
@@ -366,7 +368,7 @@ class Bridgeborn:
         body = ft.SafeArea(
             expand=own_chrome,
             avoid_intrusions_bottom=not (
-                route.startswith("/onboarding") or isinstance(screen, ForgeScreen)
+                route.startswith("/onboarding") or mapped
             ),
             content=frame,
         )
@@ -403,9 +405,14 @@ class Bridgeborn:
     def _configure_page(self) -> None:
         self.page.title = "Bridgeborn"
         self.page.theme_mode = ft.ThemeMode.DARK
+        self.page.fonts = {
+            DISPLAY: "https://cdn.jsdelivr.net/fontsource/fonts/instrument-sans@5.2.8/latin-400-normal.ttf",
+            MONO: "https://cdn.jsdelivr.net/fontsource/fonts/source-code-pro@5.2.7/latin-500-normal.ttf",
+        }
         theme = ft.Theme(
             color_scheme_seed=ft.Colors.AMBER,
             material_tap_target_size=ft.MaterialTapTargetSize.PADDED,
+            font_family=DISPLAY,
         )
         self.page.theme = theme
         self.page.dark_theme = theme
