@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import urllib.error
 import urllib.request
 
 import flet as ft

@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 
@@ -8,10 +9,13 @@ from generator import (
     QuestStub,
     WorldOutline,
     ZoneStub,
+    generate_concepts,
+    generate_outline,
+    generate_quest,
     generate_world,
     map_outline,
 )
-from models import PlayerProfile, Questline
+from models import PlayerProfile, Questline, Zone
 
 
 def _profile() -> PlayerProfile:
@@ -20,17 +24,191 @@ def _profile() -> PlayerProfile:
 
 def test_generate_requires_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("XAI_API_KEY", raising=False)
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
     with pytest.raises(GenerationError, match="XAI_API_KEY"):
         asyncio.run(generate_world(_profile()))
 
 
-def test_generate_does_not_call_out_or_leak_the_key(
+def test_concepts_are_parsed_without_leaking_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def post(key: str, body: dict[str, object]) -> dict[str, object]:
+        captured["key"] = key
+        captured["body"] = body
+        encoded = json.dumps(body)
+        assert "secret-value" not in encoded
+        assert "Bearer" not in encoded
+        return _answer({"concepts": ["hooks", "state", "effects", "routing"]})
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    concepts = asyncio.run(generate_concepts(_profile()))
+
+    assert concepts == ["hooks", "state", "effects", "routing"]
+    assert captured["key"] == "secret-value"
+    body = captured["body"]
+    assert isinstance(body, dict)
+    assert body["model"] == "grok-4.7"
+    text = body["text"]
+    assert isinstance(text, dict)
+    assert text["format"]["strict"] is True
+
+
+def test_a_bad_first_answer_is_retried_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = {"count": 0}
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return {"output": [{"content": [{"text": "not json"}]}]}
+        return _answer({"concepts": ["hooks", "state", "effects", "routing"]})
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    concepts = asyncio.run(generate_concepts(_profile()))
+
+    assert calls["count"] == 2
+    assert len(concepts) == 4
+
+
+def test_two_bad_answers_stop_without_a_stand_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        return {"output": [{"content": [{"text": '{"concepts": []} '}]}]}
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    with pytest.raises(GenerationError, match="cannot use") as caught:
+        asyncio.run(generate_world(_profile()))
+    assert "secret-value" not in str(caught.value)
+
+
+def test_outline_and_quest_keep_the_forged_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("XAI_API_KEY", "secret-value")
-    with pytest.raises(GenerationError, match="not connected") as caught:
-        asyncio.run(generate_world(_profile()))
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        text = body["text"]
+        assert isinstance(text, dict)
+        name = text["format"]["name"]
+        if name == "world_outline":
+            return _answer(_outline_payload())
+        return _answer(_quest_payload())
+
+    monkeypatch.setattr("generator._post", post)
+    outline = asyncio.run(
+        generate_outline(_profile(), ["hooks", "state", "effects", "routing"])
+    )
+    assert len(outline.zones) == 4
+    zone = Zone(
+        id="zone-1",
+        name="The archive",
+        description="A room of ledgers.",
+        min_level=1,
+        max_level=2,
+        people=list(ZONE_CASTS[0]),
+        questlines=[
+            Questline(
+                id="q-1", title="Old title", summary="Named already.", speakers=["Mira"]
+            )
+        ],
+    )
+    written = asyncio.run(generate_quest(_profile(), zone, zone.questlines[0]))
+
+    assert written.id == "q-1"
+    assert written.title == "Old title"
+    assert written.speakers == ["Mira"]
+    assert written.written() is True
+    assert written.dialogs[0].npc_name == "Mira"
+    assert written.dialogs[0].id.startswith("q-1-")
+    assert written.miniboss is not None
+    assert written.miniboss.games[0].kind == "multiple_choice"
+
+
+def test_a_key_in_the_error_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
+    def post(key: str, body: dict[str, object]) -> dict[str, object]:
+        raise GenerationError(f"refused {key}")
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    with pytest.raises(GenerationError, match="usable answer") as caught:
+        asyncio.run(generate_concepts(_profile()))
     assert "secret-value" not in str(caught.value)
+
+
+def _answer(payload: dict[str, object]) -> dict[str, object]:
+    return {
+        "output": [{"content": [{"type": "output_text", "text": json.dumps(payload)}]}]
+    }
+
+
+def _outline_payload() -> dict[str, object]:
+    return {
+        "title": "The crossing",
+        "zones": [
+            {
+                "id": f"zone-{index}",
+                "name": f"Zone {index}",
+                "description": "A named zone.",
+                "min_level": index + 1,
+                "max_level": index + 2,
+                "questlines": [
+                    {
+                        "id": f"quest-{index}",
+                        "title": f"Quest {index}",
+                        "summary": "A named quest.",
+                        "speakers": [ZONE_CASTS[index][0]],
+                    }
+                ],
+            }
+            for index in range(4)
+        ],
+    }
+
+
+def _quest_payload() -> dict[str, object]:
+    return {
+        "dialogs": [
+            {
+                "id": "listen",
+                "npc_name": "Mira",
+                "paragraphs": ["Hooks remember a value between renders."],
+                "familiarity_anchor": "Like a variable that survives the next event.",
+            },
+            {
+                "id": "try",
+                "npc_name": "Mira",
+                "paragraphs": [
+                    "A setter replaces the value and asks for a new render."
+                ],
+                "familiarity_anchor": "",
+            },
+        ],
+        "miniboss": {
+            "id": "trial",
+            "name": "The ledger",
+            "intro": "Which call changes what the screen shows?",
+            "game": {
+                "id": "game",
+                "prompt": "What updates the remembered value?",
+                "choices": [
+                    {"id": "set", "text": "The setter"},
+                    {"id": "read", "text": "Reading the value"},
+                ],
+                "correct_choice_id": "set",
+                "explanation": "Reading does not ask for a new render.",
+            },
+        },
+    }
 
 
 def test_an_unnamed_quest_is_valid_without_lessons() -> None:

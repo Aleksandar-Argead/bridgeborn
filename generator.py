@@ -1,21 +1,42 @@
 """World generation through Grok.
 
-The live calls are not connected yet. The key is read from the environment at
-call time and is never written into the session or the repo.
+The key is read from the environment, or from a local `.env`, at call time. It
+is never written into the session, the request body, or an error string.
 
-Forging names the world: a bridge from the player's stack to the goal, then
-zones and quest titles. Writing a quest is a separate call, made when that
-quest is opened. A step is reported only when its query is about to run.
+Forging names the world: four concepts, then four zones and quest titles.
+Writing a quest is a separate call, made when that quest is opened. A step is
+reported only when its query is about to run. A failed call raises
+`GenerationError` and does not invent a stand-in world.
 """
 
+import asyncio
+import json
 import os
+import urllib.error
+import urllib.request
 from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import TypeVar
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
-from models import Model, PlayerProfile, Questline, World, Zone
+from models import (
+    Miniboss,
+    Model,
+    MultipleChoiceGame,
+    PlayerProfile,
+    Questline,
+    TeachingDialog,
+    World,
+    Zone,
+)
 
 XAI_API_KEY_ENV = "XAI_API_KEY"
+XAI_MODEL_ENV = "XAI_MODEL"
+XAI_URL = "https://api.x.ai/v1/responses"
+DEFAULT_MODEL = "grok-4.7"
+XAI_TIMEOUT = 90
+ModelT = TypeVar("ModelT", bound=Model)
 
 
 class GenerationError(Exception):
@@ -128,7 +149,31 @@ def _cast_speakers(speakers: list[str], cast: tuple[str, ...], title: str) -> li
     return chosen
 
 
+def _load_env_file() -> None:
+    """Read a local `.env` into the process if the variable is not already set.
+
+    `python main.py` does not load that file on its own. An existing environment
+    variable wins, so a shell export is not overwritten.
+    """
+
+    if os.environ.get(XAI_API_KEY_ENV, "").strip():
+        return
+    path = Path(__file__).resolve().parent / ".env"
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        name, value = stripped.split("=", 1)
+        name = name.strip()
+        value = value.strip().strip("'").strip('"')
+        if name and name not in os.environ:
+            os.environ[name] = value
+
+
 def _api_key() -> str:
+    _load_env_file()
     key = os.environ.get(XAI_API_KEY_ENV, "").strip()
     if not key:
         raise GenerationError(
@@ -138,39 +183,298 @@ def _api_key() -> str:
     return key
 
 
-async def generate_concepts(profile: PlayerProfile) -> list[str]:
-    """Four concept names, one per zone, from the stack toward the goal.
+class ConceptList(Model):
+    """Four concept names, one per zone, in teaching order."""
 
-    Not connected yet. There is no stand-in list.
-    """
-    _api_key()
-    raise GenerationError(
-        "The concept call is not connected yet. "
-        f"{profile.domain} toward {profile.goal} was not sent to a model."
+    concepts: list[str] = Field(min_length=ZONE_COUNT, max_length=ZONE_COUNT)
+
+
+class WrittenChoice(Model):
+    id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+
+
+class WrittenGame(Model):
+    """One multiple-choice trial. A dedicated shape, so the schema has no union."""
+
+    id: str = Field(min_length=1)
+    prompt: str = Field(min_length=1)
+    choices: list[WrittenChoice] = Field(min_length=2, max_length=4)
+    correct_choice_id: str = Field(min_length=1)
+    explanation: str = Field(min_length=1)
+
+    def as_game(self, quest_id: str) -> MultipleChoiceGame:
+        return MultipleChoiceGame(
+            id=_scoped_id(quest_id, self.id),
+            prompt=self.prompt,
+            choices=[{"id": choice.id, "text": choice.text} for choice in self.choices],
+            correct_choice_id=self.correct_choice_id,
+            explanation=self.explanation,
+        )
+
+
+class WrittenDialog(Model):
+    id: str = Field(min_length=1)
+    npc_name: str = Field(min_length=1)
+    paragraphs: list[str] = Field(min_length=1, max_length=4)
+    familiarity_anchor: str = ""
+
+    def as_dialog(self, quest_id: str) -> TeachingDialog:
+        return TeachingDialog(
+            id=_scoped_id(quest_id, self.id),
+            npc_name=self.npc_name,
+            paragraphs=self.paragraphs,
+            familiarity_anchor=self.familiarity_anchor or None,
+        )
+
+
+class WrittenBoss(Model):
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    intro: str = Field(min_length=1)
+    game: WrittenGame
+
+
+class WrittenQuest(Model):
+    """Dialogs and one miniboss for a quest the forge already named."""
+
+    dialogs: list[WrittenDialog] = Field(min_length=2, max_length=3)
+    miniboss: WrittenBoss
+
+
+async def generate_concepts(profile: PlayerProfile) -> list[str]:
+    """Four concept names, one per zone, from the stack toward the goal."""
+    result = await _complete(
+        ConceptList,
+        "concepts",
+        (
+            "Name the four concepts this player should learn, in order, as they "
+            "move from their current stack toward the goal. One concept per zone. "
+            "Each name is a short skill or idea, not a place name and not a person. "
+            "Use the domain only as the setting for examples."
+        ),
+        (
+            f"Current skills: {', '.join(profile.skills)}.\n"
+            f"Domain: {profile.domain}.\n"
+            f"Goal: {profile.goal}."
+        ),
     )
+    return [concept.strip() for concept in result.concepts]
 
 
 async def generate_outline(profile: PlayerProfile, concepts: list[str]) -> WorldOutline:
     """Name four zones and the quests in each. People stay off this call."""
-    _api_key()
-    raise GenerationError(
-        "The zone call is not connected yet. "
-        f"{', '.join(concepts)} was not sent to a model."
+    if len(concepts) != ZONE_COUNT:
+        raise GenerationError("Four concepts are required before the zones are named.")
+    speakers = "\n".join(
+        f"Zone {index + 1} ({concept}) may only use: {', '.join(cast)}."
+        for index, (concept, cast) in enumerate(zip(concepts, ZONE_CASTS, strict=True))
+    )
+    return await _complete(
+        WorldOutline,
+        "world_outline",
+        (
+            "Name a world of exactly four zones, one per concept, in the same order. "
+            "Each zone gets a short fantasy place name, a one-sentence description, "
+            "and one to three quests. A quest is a title, a one-sentence summary of "
+            "what it teaches, and the people the player will talk to. Do not write "
+            "dialogs. Ids are short unique slugs. Level bands rise across the four "
+            "zones and do not overlap: 1-2, 2-3, 3-4, 4-5 is a fine pattern. "
+            "speakers must be copied from that zone's allowed list. Do not invent people."
+        ),
+        (
+            f"World for someone who knows {', '.join(profile.skills)} "
+            f"in {profile.domain} and wants {profile.goal}.\n"
+            f"Concepts, in zone order:\n"
+            + "\n".join(
+                f"{index + 1}. {concept}" for index, concept in enumerate(concepts)
+            )
+            + f"\n{speakers}"
+        ),
     )
 
 
 async def generate_quest(
     profile: PlayerProfile, zone: Zone, questline: Questline
 ) -> Questline:
-    """Write one quest's dialogs and miniboss, keeping its id and title.
-
-    Called when the player opens an unwritten quest. Not connected yet.
-    """
-    _api_key()
-    raise GenerationError(
-        "The quest call is not connected yet. "
-        f"{questline.title} in {zone.name} was not sent to a model."
+    """Write one quest's dialogs and miniboss, keeping its id, title, and speakers."""
+    allowed = questline.speakers or list(zone.people)
+    if not allowed:
+        raise GenerationError(f"{questline.title} has nobody to talk to.")
+    written = await _complete(
+        WrittenQuest,
+        "quest",
+        (
+            "Write one teaching quest. Two or three dialogs, then one miniboss. "
+            "Each dialog is one to three short paragraphs from one speaker, plus a "
+            "familiarity_anchor: one sentence that ties the new idea to a skill the "
+            "player already has. Use an empty string when there is no honest anchor. "
+            "npc_name must be copied from the allowed speakers. Do not invent people. "
+            "The miniboss is one multiple-choice question with three or four choices. "
+            "correct_choice_id must be one of those choice ids. Teach the goal, using "
+            "the player's domain for the examples. Ids are short unique slugs."
+        ),
+        (
+            f"Player knows {', '.join(profile.skills)} in {profile.domain}.\n"
+            f"Goal: {profile.goal}.\n"
+            f"Zone: {zone.name}. {zone.description}\n"
+            f"Quest: {questline.title}. {questline.summary}\n"
+            f"Allowed speakers: {', '.join(allowed)}."
+        ),
     )
+    return _seat_quest(questline, written)
+
+
+def _seat_quest(questline: Questline, written: WrittenQuest) -> Questline:
+    """Keep the name the forge already saved. The model cannot rename the quest."""
+
+    try:
+        return questline.model_copy(
+            update={
+                "dialogs": [
+                    dialog.as_dialog(questline.id) for dialog in written.dialogs
+                ],
+                "miniboss": Miniboss(
+                    id=_scoped_id(questline.id, written.miniboss.id),
+                    name=written.miniboss.name,
+                    intro=written.miniboss.intro,
+                    games=[written.miniboss.game.as_game(questline.id)],
+                ),
+            }
+        )
+    except ValidationError as exc:
+        raise GenerationError(
+            f"{questline.title} came back in a shape this game cannot play."
+        ) from exc
+
+
+def _scoped_id(quest_id: str, raw: str) -> str:
+    slug = raw.strip().replace(" ", "-")
+    if slug.startswith(f"{quest_id}-"):
+        return slug
+    return f"{quest_id}-{slug}"
+
+
+async def _complete(
+    model: type[ModelT], schema_name: str, instructions: str, prompt: str
+) -> ModelT:
+    """Ask Grok for one structured answer. One retry, then a visible error."""
+
+    key = _api_key()
+    body = {
+        "model": os.environ.get(XAI_MODEL_ENV, "").strip() or DEFAULT_MODEL,
+        "instructions": instructions,
+        "input": prompt,
+        "text": {
+            "format": {
+                "type": "json_schema",
+                "name": schema_name,
+                "schema": _strict_schema(model),
+                "strict": True,
+            }
+        },
+    }
+    last = "Grok did not return a usable answer."
+    for _ in range(2):
+        try:
+            payload = await asyncio.to_thread(_post, key, body)
+            parsed = model.model_validate(_output_json(payload))
+        except GenerationError as exc:
+            last = _safe(str(exc), key)
+            continue
+        except ValidationError:
+            last = "Grok returned an answer this game cannot use."
+            continue
+        return parsed
+    raise GenerationError(last)
+
+
+def _post(key: str, body: dict[str, object]) -> dict[str, object]:
+    request = urllib.request.Request(
+        XAI_URL,
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": "Bridgeborn",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=XAI_TIMEOUT) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise GenerationError(f"Grok refused the call ({exc.code}).") from None
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise GenerationError("Grok did not answer.") from exc
+    if not isinstance(payload, dict):
+        raise GenerationError("Grok returned something that was not an answer.")
+    return payload
+
+
+def _output_json(payload: dict[str, object]) -> dict[str, object]:
+    """The first JSON object in the response's text. The rest of the body is ignored."""
+
+    texts: list[str] = []
+    output = payload.get("output")
+    if isinstance(output, list):
+        for item in output:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content")
+            if not isinstance(content, list):
+                continue
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                text = part.get("text")
+                if isinstance(text, str):
+                    texts.append(text)
+    if not texts and isinstance(payload.get("output_text"), str):
+        texts.append(payload["output_text"])
+    for text in texts:
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    raise GenerationError("Grok did not return the expected shape.")
+
+
+def _strict_schema(model: type[Model]) -> dict[str, object]:
+    """A schema xAI can enforce: no $ref, no extra properties, every field required."""
+
+    raw = model.model_json_schema()
+    defs = raw.pop("$defs", {})
+
+    def inline(node: object) -> object:
+        if isinstance(node, list):
+            return [inline(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/$defs/"):
+            node = {**defs[ref.removeprefix("#/$defs/")], **node}
+            node.pop("$ref", None)
+        node.pop("title", None)
+        node.pop("description", None)
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            node["additionalProperties"] = False
+            node["required"] = list(properties)
+        return {key: inline(value) for key, value in node.items()}
+
+    schema = inline(raw)
+    if not isinstance(schema, dict):
+        raise GenerationError("The response schema could not be prepared.")
+    return schema
+
+
+def _safe(message: str, key: str) -> str:
+    if key and key in message:
+        return "Grok did not return a usable answer."
+    return message
 
 
 async def generate_world(profile: PlayerProfile) -> World:
