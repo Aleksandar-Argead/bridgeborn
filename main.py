@@ -14,7 +14,8 @@ from ui.dialog import build_dialog
 from ui.miniboss import build_miniboss
 from ui.questline import build_questline
 from ui.start import build_start
-from ui.zones import build_zone_detail, build_zones
+from ui.world import DISPLAY, MONO, SURFACE, build_world
+from ui.zones import build_zone_detail
 
 PHONE_WIDTH = 480
 WEB_PORT = 8550
@@ -38,6 +39,7 @@ class Bridgeborn:
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
         self.frame = ft.Container(content=self.body)
+        self.shell = ft.SafeArea(content=self.frame)
 
     async def start(self) -> None:
         self._configure_page()
@@ -46,7 +48,7 @@ class Bridgeborn:
         except SessionReadError as exc:
             self.session = None
             self.load_error = str(exc)
-        self.page.add(ft.SafeArea(content=self.frame))
+        self.page.add(self.shell)
         if self.session is None:
             self.show_start()
         else:
@@ -69,7 +71,7 @@ class Bridgeborn:
             self.show_start()
             return
         self.show(
-            build_zones(
+            build_world(
                 self.session,
                 self.status,
                 self.error,
@@ -78,7 +80,9 @@ class Bridgeborn:
                 self.open_zone,
                 self.show_start,
                 self.confirm_clear,
-            )
+                self.show_quests,
+            ),
+            appbar=False,
         )
 
     def show_zone(self) -> None:
@@ -340,7 +344,20 @@ class Bridgeborn:
         self._sync_chrome()
         return True
 
-    def show(self, control: ft.Control) -> None:
+    def show_quests(self) -> None:
+        self._toast("Open a zone to see its quests.")
+
+    def show(self, control: ft.Control, *, appbar: bool = True) -> None:
+        # The world map draws its own header and bottom nav inside the phone frame.
+        self.page.padding = 16 if appbar else 0
+        self.page.scroll = ft.ScrollMode.AUTO if appbar else None
+        self.page.bgcolor = None if appbar else SURFACE
+        self.shell.expand = not appbar
+        self.frame.expand = not appbar
+        self.body.expand = not appbar
+        self.body.spacing = 16 if appbar else 0
+        if self.page.appbar is not None:
+            self.page.appbar.visible = appbar
         self.body.controls = [control]
         self._sync_chrome()
         self.page.update()
@@ -356,9 +373,14 @@ class Bridgeborn:
     def _configure_page(self) -> None:
         self.page.title = "Bridgeborn"
         self.page.theme_mode = ft.ThemeMode.DARK
+        self.page.fonts = {
+            DISPLAY: "https://cdn.jsdelivr.net/fontsource/fonts/instrument-sans@5.2.8/latin-400-normal.ttf",
+            MONO: "https://cdn.jsdelivr.net/fontsource/fonts/source-code-pro@5.2.7/latin-500-normal.ttf",
+        }
         theme = ft.Theme(
             color_scheme_seed=ft.Colors.AMBER,
             material_tap_target_size=ft.MaterialTapTargetSize.PADDED,
+            font_family=DISPLAY,
         )
         self.page.theme = theme
         self.page.dark_theme = theme
