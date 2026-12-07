@@ -7,6 +7,7 @@ from ui.miniboss import MinibossScreen
 from ui.npc import NpcScreen
 from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
 from ui.questline import QuestlineScreen
+from ui.quests import QuestsScreen
 from ui.start import StartScreen
 from ui.world import build_world
 from ui.zones import ZoneScreen, ZonesScreen
@@ -167,3 +168,9 @@ def test_screens_build_without_a_page() -> None:
     npc = NpcScreen(played, session.world.zones[0].id, "Ada")  # type: ignore[union-attr]
     npc.open_topics.add("dialog-what")
     assert npc.build() is not None
+    quests = QuestsScreen(played)
+    texts = _texts(quests.build())
+    assert "1 of 1 quests cleared" not in texts
+    assert "In progress" in texts
+    assert "Beat 1 of 3 · 50 XP left" in texts
+    assert "10 XP earned" in texts

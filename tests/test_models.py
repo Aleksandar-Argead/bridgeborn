@@ -18,6 +18,7 @@ from models import (
     npc_visit,
     parse_skill_list,
     people_in,
+    quest_log,
     quest_step,
 )
 
@@ -314,3 +315,51 @@ def test_stored_level_follows_xp() -> None:
 
 def test_parse_skill_list_trims_and_drops_blanks() -> None:
     assert parse_skill_list(" TypeScript, , React ") == ["TypeScript", "React"]
+
+
+def test_quest_log_tracks_beats_xp_and_a_shut_zone() -> None:
+    session = _session()
+    assert session.world is not None
+    session.world.zones.append(
+        Zone(
+            id="zone-effects",
+            name="Effects",
+            description="Work after render.",
+            min_level=1,
+            max_level=4,
+            questlines=[
+                Questline(
+                    id="quest-effect",
+                    title="useEffect",
+                    summary="Run after render.",
+                    speakers=["Bea"],
+                )
+            ],
+        )
+    )
+    session.complete_dialog("dialog-what")
+
+    log = quest_log(session)
+
+    assert [(record.questline_id, record.status) for record in log] == [
+        ("quest-state", "in_progress"),
+        ("quest-effect", "named"),
+    ]
+    started = log[0]
+    assert started.beat == 1
+    assert started.beats == 3
+    assert started.earned_xp == DIALOG_XP
+    assert started.remaining_xp == DIALOG_XP + MINIBOSS_XP
+    assert started.closed is None
+    assert started.speakers == ("Ada",)
+    assert log[1].earned_xp == 0
+    assert log[1].beats == 0
+    assert log[1].closed == "Finish State to open Effects."
+
+    session.complete_dialog("dialog-how")
+    session.complete_miniboss("boss-state")
+    cleared = quest_log(session)[0]
+    assert cleared.status == "cleared"
+    assert cleared.earned_xp == DIALOG_XP * 2 + MINIBOSS_XP
+    assert cleared.remaining_xp == 0
+    assert quest_log(session)[1].closed is None

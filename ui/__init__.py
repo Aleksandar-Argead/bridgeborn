@@ -11,6 +11,7 @@ from ui.miniboss import MinibossScreen
 from ui.npc import NpcScreen
 from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
 from ui.questline import QuestlineScreen
+from ui.quests import QuestsScreen
 from ui.start import StartScreen
 from ui.zones import ZoneScreen, ZonesScreen
 
@@ -25,6 +26,7 @@ __all__ = [
     "MinibossScreen",
     "NpcScreen",
     "QuestlineScreen",
+    "QuestsScreen",
     "StartScreen",
     "ZoneScreen",
     "ZonesScreen",

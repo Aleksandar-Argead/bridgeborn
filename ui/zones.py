@@ -99,8 +99,12 @@ class ZonesScreen:
     async def _characters(self) -> None:
         await self.host.go("/characters")
 
-    def _quests(self) -> None:
-        self.host.toast("Open a zone to see its quests.")
+    async def _quests(self) -> None:
+        session = self.host.session
+        if session is None or session.world is None:
+            self.host.toast("Generate a world to see its quests.")
+            return
+        await self.host.go(self.host.play("/quests"))
 
     def _delete(self) -> None:
         character = self.host.roster.active()
@@ -199,6 +203,9 @@ class ZoneScreen:
 
     async def _hero(self) -> None:
         await self.host.go("/characters")
+
+    async def _open_quests(self) -> None:
+        await self.host.go(self.host.play("/quests"))
 
     def _header(self, session: Session, zone: Zone) -> ft.Control:
         level = ft.Container(
@@ -442,9 +449,11 @@ class ZoneScreen:
 
     def _nav(self) -> ft.Control:
         worlds = self._nav_item(
-            ft.Icons.MAP, "Worlds", current=False, on_click=bind(self._back)
+            ft.Icons.MAP, "Worlds", current=True, on_click=bind(self._back)
         )
-        quests = self._nav_item(ft.Icons.ADJUST, "Quests", current=True, on_click=None)
+        quests = self._nav_item(
+            ft.Icons.ADJUST, "Quests", current=False, on_click=bind(self._open_quests)
+        )
         hero = self._nav_item(
             ft.Icons.PERSON, "Hero", current=False, on_click=bind(self._hero)
         )

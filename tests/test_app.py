@@ -3,7 +3,7 @@ import asyncio
 import flet as ft
 
 from main import PHONE_WIDTH, Bridgeborn, app_view
-from models import DIALOG_XP, MINIBOSS_XP
+from models import DIALOG_XP, MINIBOSS_XP, Questline, Zone
 from state import SessionStore
 from tests.test_models import _session
 from tests.test_state import MemoryPreferences
@@ -15,6 +15,7 @@ from ui.miniboss import MinibossScreen
 from ui.npc import NpcScreen
 from ui.onboarding import StackScreen
 from ui.questline import QuestlineScreen
+from ui.quests import QuestsScreen
 from ui.start import StartScreen
 from ui.zones import ZoneScreen, ZonesScreen
 
@@ -260,6 +261,48 @@ def test_embedded_phone_uses_the_native_view(monkeypatch) -> None:
 
     monkeypatch.setenv("FLET_PLATFORM", "android")
     assert app_view() == ft.AppView.FLET_APP
+
+
+def test_quest_log_continues_open_work_and_refuses_a_shut_zone() -> None:
+    app, _ = _app()
+    asyncio.run(app.start())
+    app.session = _session()
+    assert app.session is not None and app.session.world is not None
+    app.session.world.zones.append(
+        Zone(
+            id="zone-effects",
+            name="Effects",
+            description="Work after render.",
+            min_level=1,
+            max_level=4,
+            questlines=[
+                Questline(
+                    id="quest-effect",
+                    title="useEffect",
+                    summary="Run after render.",
+                )
+            ],
+        )
+    )
+    app.session.complete_dialog("dialog-what")
+    asyncio.run(app.save_session())
+    character_id = app.roster.active().id  # type: ignore[union-attr]
+
+    asyncio.run(app.go(f"/characters/{character_id}"))
+    assert isinstance(app.screen, ZonesScreen)
+    asyncio.run(app.screen._quests())
+    assert isinstance(app.screen, QuestsScreen)
+    assert [view.route for view in app.page.views][-1] == (
+        f"/characters/{character_id}/quests"
+    )
+
+    asyncio.run(app.screen.open_quest("quest-effect"))
+    assert isinstance(app.screen, QuestsScreen)
+    assert app.page.dialogs[-1].content == "Finish State to open Effects."  # type: ignore[attr-defined]
+
+    asyncio.run(app.screen.open_quest("quest-state"))
+    assert isinstance(app.screen, DialogScreen)
+    assert app.screen.index == 1
 
 
 def test_view_pop_returns_to_the_parent_route() -> None:

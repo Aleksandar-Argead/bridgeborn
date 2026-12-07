@@ -39,6 +39,7 @@ from ui.onboarding import (
     StackScreen,
 )
 from ui.questline import QuestlineScreen
+from ui.quests import QuestsScreen
 from ui.start import StartScreen
 from ui.theme import SURFACE
 from ui.world import DISPLAY, MONO
@@ -267,6 +268,9 @@ class Bridgeborn:
         stack.append((home, home_screen, True))
         if leaf == "character" or self.session is None or self.session.world is None:
             return stack
+        if leaf == "quests":
+            stack.append((f"{home}/quests", QuestsScreen(self), True))
+            return stack
 
         if zone_id is None:
             return None
@@ -345,6 +349,8 @@ class Bridgeborn:
             return route.character_id, None, None, None, None, "profile"
         if route.match("/characters/:character_id"):
             return route.character_id, None, None, None, None, "character"
+        if route.match("/characters/:character_id/quests"):
+            return route.character_id, None, None, None, None, "quests"
         if route.match(
             "/characters/:character_id/zone/:zone_id/:questline_id/dialog/:index"
         ):
@@ -419,7 +425,11 @@ class Bridgeborn:
     def _view(self, route: str, screen: Screen, *, imply_back: bool) -> ft.View:
         forging = isinstance(screen, ForgeScreen)
         zoning = isinstance(screen, ZoneScreen)
-        mapped = forging or isinstance(screen, ZonesScreen) or zoning
+        mapped = (
+            forging
+            or isinstance(screen, (ZonesScreen, QuestsScreen))
+            or zoning
+        )
         own_chrome = (
             route in {"/", "/characters"}
             or route.startswith("/onboarding")

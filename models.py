@@ -259,6 +259,24 @@ class NpcStep:
     index: int = 0
 
 
+@dataclass(frozen=True)
+class QuestRecord:
+    """One quest on the log, with the progress already stored on the character."""
+
+    zone_id: str
+    zone_name: str
+    questline_id: str
+    title: str
+    summary: str
+    status: NpcQuestStatus
+    beat: int
+    beats: int
+    earned_xp: int
+    remaining_xp: int
+    closed: str | None
+    speakers: tuple[str, ...]
+
+
 def people_in(zone: Zone) -> list[str]:
     """Everyone you can talk to here: the seated cast, then anyone a quest names."""
 
@@ -369,6 +387,17 @@ def _remaining_xp(quest: Questline, progress: Progress) -> int:
         dialog.id not in progress.completed_dialog_ids for dialog in quest.dialogs
     )
     if quest.miniboss.id not in progress.completed_miniboss_ids:
+        xp += MINIBOSS_XP
+    return xp
+
+
+def _earned_xp(quest: Questline, progress: Progress) -> int:
+    if not quest.written() or quest.miniboss is None:
+        return 0
+    xp = DIALOG_XP * sum(
+        dialog.id in progress.completed_dialog_ids for dialog in quest.dialogs
+    )
+    if quest.miniboss.id in progress.completed_miniboss_ids:
         xp += MINIBOSS_XP
     return xp
 
@@ -587,6 +616,40 @@ class Session(Model):
                 ):
                     return questline
         raise KeyError(miniboss_id)
+
+
+def quest_log(session: Session) -> list[QuestRecord]:
+    """Every quest in world order, including ones in a zone that is still shut.
+
+    Progress is the dialogs and minibosses already saved. A quest that was only
+    named has no beats yet. `closed` is why its zone cannot be entered, or None.
+    """
+
+    world = session.world
+    if world is None:
+        return []
+    records: list[QuestRecord] = []
+    for zone in world.zones:
+        closed = session.closed_reason(zone.id)
+        for quest in zone.questlines:
+            offer = _quest_offer(quest, session.progress)
+            records.append(
+                QuestRecord(
+                    zone_id=zone.id,
+                    zone_name=zone.name,
+                    questline_id=quest.id,
+                    title=quest.title,
+                    summary=quest.summary,
+                    status=offer.status,
+                    beat=offer.beat,
+                    beats=offer.beats,
+                    earned_xp=_earned_xp(quest, session.progress),
+                    remaining_xp=offer.xp,
+                    closed=closed,
+                    speakers=tuple(quest.voices()),
+                )
+            )
+    return records
 
 
 _OFFER_RANK: dict[OfferStatus, int] = {"in_progress": 0, "quest": 1, "replay": 2}
