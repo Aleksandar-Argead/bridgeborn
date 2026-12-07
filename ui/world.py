@@ -38,11 +38,12 @@ def build_world(
     on_generate: Action,
     on_open_zone: OpenZone,
     on_hero: Action,
-    on_clear: Action,
     on_quests: Action,
-    on_characters: Action,
 ) -> ft.Control:
-    """World map matching the mobile layout: header, zone cards, bottom nav."""
+    """World map matching the mobile layout: header, zone cards, bottom nav.
+
+    Switching and deleting a character live on the character screen, not here.
+    """
     progress = session.progress
     main_controls: list[ft.Control] = [
         _eyebrow("World Map"),
@@ -79,19 +80,6 @@ def build_world(
                 ],
             )
         )
-
-    main_controls.append(
-        ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            controls=[
-                ft.TextButton(content="Characters", on_click=bind(on_characters)),
-                ft.TextButton(
-                    content="Delete this character",
-                    on_click=bind(on_clear),
-                ),
-            ],
-        )
-    )
 
     return ft.Column(
         expand=True,

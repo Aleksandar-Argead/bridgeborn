@@ -50,9 +50,7 @@ class ZonesScreen:
             self.generate,
             self.open_zone,
             self._edit_profile,
-            self._delete,
             self._quests,
-            self._characters,
         )
 
     async def generate(self) -> None:
@@ -96,20 +94,12 @@ class ZonesScreen:
     async def _edit_profile(self) -> None:
         await self.host.go(self.host.play("/profile"))
 
-    async def _characters(self) -> None:
-        await self.host.go("/characters")
-
     async def _quests(self) -> None:
         session = self.host.session
         if session is None or session.world is None:
             self.host.toast("Generate a world to see its quests.")
             return
         await self.host.go(self.host.play("/quests"))
-
-    def _delete(self) -> None:
-        character = self.host.roster.active()
-        if character is not None:
-            self.host.confirm_delete(character.id)
 
 
 class ZoneScreen:

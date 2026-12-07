@@ -120,10 +120,10 @@ def test_world_map_offers_entry_only_inside_the_level_band() -> None:
             _open_zone,
             _noop,
             _noop,
-            _noop,
-            _noop,
         )
     )
+    assert "Characters" not in texts
+    assert "Delete this character" not in texts
     assert "WORLD MAP" in texts
     assert "0 / 100 XP" in texts
     assert texts.count("Enter Zone") == 1
