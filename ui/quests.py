@@ -103,7 +103,7 @@ class QuestsScreen:
         await self.host.go(self.host.play(""))
 
     async def _hero(self) -> None:
-        await self.host.go("/characters")
+        await self.host.go(self.host.play("/profile"))
 
     def _route(self, record: QuestRecord, step: NpcStep) -> str:
         base = f"/zone/{record.zone_id}/{record.questline_id}"
