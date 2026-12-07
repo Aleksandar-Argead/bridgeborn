@@ -13,6 +13,7 @@ Profile, world, and progress stay in shared preferences under the key
 Android it is the app's own preferences.
 """
 
+import logging
 import os
 from urllib.parse import quote, unquote
 
@@ -531,7 +532,30 @@ async def main(page: ft.Page) -> None:
     await Bridgeborn(page).start()
 
 
+def configure_logging() -> None:
+    """Show world-generation logs on the console.
+
+    `BRIDGEBORN_LOG` overrides the level (`DEBUG` includes the prompt text).
+    The generator never logs the API key.
+    """
+
+    name = os.environ.get("BRIDGEBORN_LOG", "INFO").strip().upper()
+    level = logging.getLevelNamesMapping().get(name, logging.INFO)
+    logger = logging.getLogger("bridgeborn")
+    logger.setLevel(level)
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(
+            logging.Formatter(
+                "%(asctime)s %(levelname)s %(name)s: %(message)s",
+                datefmt="%H:%M:%S",
+            )
+        )
+        logger.addHandler(handler)
+
+
 def run() -> None:
+    configure_logging()
     view = app_view()
     ft.run(
         main,

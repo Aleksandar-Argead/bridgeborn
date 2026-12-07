@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 
 import pytest
 
@@ -131,6 +132,54 @@ def test_outline_and_quest_keep_the_forged_names(
     assert written.dialogs[0].id.startswith("q-1-")
     assert written.miniboss is not None
     assert written.miniboss.games[0].kind == "multiple_choice"
+
+
+def test_generation_logs_steps_and_keeps_the_key_out(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def post(key: str, body: dict[str, object]) -> dict[str, object]:
+        text = body["text"]
+        assert isinstance(text, dict)
+        name = text["format"]["name"]
+        if name == "concepts":
+            return _answer({"concepts": ["hooks", "state", "effects", "routing"]})
+        if name == "world_outline":
+            return _answer(_outline_payload())
+        raise GenerationError(f"refused {key}")
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    caplog.set_level(logging.DEBUG, logger="bridgeborn.generator")
+
+    world = asyncio.run(generate_world(_profile()))
+
+    assert world.title == "The crossing"
+    text = caplog.text
+    assert "secret-value" not in text
+    assert "forge step 1" in text
+    assert "named concepts: hooks, state, effects, routing" in text
+    assert "named world 'The crossing'" in text
+    assert "forge mapped 'The crossing': 4 zones, 4 quests" in text
+    assert "grok concepts attempt 1 ok" in text
+
+
+def test_a_logged_failure_does_not_repeat_the_key(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def post(key: str, body: dict[str, object]) -> dict[str, object]:
+        raise GenerationError(f"refused {key}")
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    caplog.set_level(logging.INFO, logger="bridgeborn.generator")
+
+    with pytest.raises(GenerationError, match="usable answer"):
+        asyncio.run(generate_concepts(_profile()))
+
+    assert "secret-value" not in caplog.text
+    assert "grok concepts stopped" in caplog.text
 
 
 def test_a_key_in_the_error_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:

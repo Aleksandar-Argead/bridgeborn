@@ -7,11 +7,16 @@ Forging names the world: four concepts, then four zones and quest titles.
 Writing a quest is a separate call, made when that quest is opened. A step is
 reported only when its query is about to run. A failed call raises
 `GenerationError` and does not invent a stand-in world.
+
+Each step and each Grok call is logged. The API key is never written to a log
+line, including when a failure message would otherwise repeat it.
 """
 
 import asyncio
 import json
+import logging
 import os
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Awaitable, Callable
@@ -37,6 +42,7 @@ XAI_URL = "https://api.x.ai/v1/responses"
 DEFAULT_MODEL = "grok-4.7"
 XAI_TIMEOUT = 90
 ModelT = TypeVar("ModelT", bound=Model)
+log = logging.getLogger("bridgeborn.generator")
 
 
 class GenerationError(Exception):
@@ -244,6 +250,11 @@ class WrittenQuest(Model):
 
 async def generate_concepts(profile: PlayerProfile) -> list[str]:
     """Four concept names, one per zone, from the stack toward the goal."""
+    log.info(
+        "naming concepts from %s toward %s",
+        ", ".join(profile.skills),
+        profile.goal,
+    )
     result = await _complete(
         ConceptList,
         "concepts",
@@ -259,18 +270,21 @@ async def generate_concepts(profile: PlayerProfile) -> list[str]:
             f"Goal: {profile.goal}."
         ),
     )
-    return [concept.strip() for concept in result.concepts]
+    concepts = [concept.strip() for concept in result.concepts]
+    log.info("named concepts: %s", ", ".join(concepts))
+    return concepts
 
 
 async def generate_outline(profile: PlayerProfile, concepts: list[str]) -> WorldOutline:
     """Name four zones and the quests in each. People stay off this call."""
     if len(concepts) != ZONE_COUNT:
         raise GenerationError("Four concepts are required before the zones are named.")
+    log.info("naming zones for %s", ", ".join(concepts))
     speakers = "\n".join(
         f"Zone {index + 1} ({concept}) may only use: {', '.join(cast)}."
         for index, (concept, cast) in enumerate(zip(concepts, ZONE_CASTS, strict=True))
     )
-    return await _complete(
+    outline = await _complete(
         WorldOutline,
         "world_outline",
         (
@@ -292,6 +306,15 @@ async def generate_outline(profile: PlayerProfile, concepts: list[str]) -> World
             + f"\n{speakers}"
         ),
     )
+    _log_outline(outline)
+    return outline
+
+
+def _log_outline(outline: WorldOutline) -> None:
+    zones = "; ".join(
+        f"{zone.name} ({len(zone.questlines)} quests)" for zone in outline.zones
+    )
+    log.info("named world %r: %s", outline.title, zones)
 
 
 async def generate_quest(
@@ -301,6 +324,12 @@ async def generate_quest(
     allowed = questline.speakers or list(zone.people)
     if not allowed:
         raise GenerationError(f"{questline.title} has nobody to talk to.")
+    log.info(
+        "writing quest %r in %s; speakers: %s",
+        questline.title,
+        zone.name,
+        ", ".join(allowed),
+    )
     written = await _complete(
         WrittenQuest,
         "quest",
@@ -322,7 +351,19 @@ async def generate_quest(
             f"Allowed speakers: {', '.join(allowed)}."
         ),
     )
-    return _seat_quest(questline, written)
+    try:
+        seated = _seat_quest(questline, written)
+    except GenerationError as exc:
+        log.error("quest %r could not be seated: %s", questline.title, exc)
+        raise
+    boss = seated.miniboss.name if seated.miniboss is not None else "none"
+    log.info(
+        "wrote quest %r: %s dialogs, miniboss %r",
+        seated.title,
+        len(seated.dialogs),
+        boss,
+    )
+    return seated
 
 
 def _seat_quest(questline: Questline, written: WrittenQuest) -> Questline:
@@ -361,8 +402,9 @@ async def _complete(
     """Ask Grok for one structured answer. One retry, then a visible error."""
 
     key = _api_key()
+    model_name = os.environ.get(XAI_MODEL_ENV, "").strip() or DEFAULT_MODEL
     body = {
-        "model": os.environ.get(XAI_MODEL_ENV, "").strip() or DEFAULT_MODEL,
+        "model": model_name,
         "instructions": instructions,
         "input": prompt,
         "text": {
@@ -374,18 +416,47 @@ async def _complete(
             }
         },
     }
+    log.debug("grok prompt for %s (%s chars): %s", schema_name, len(prompt), prompt)
     last = "Grok did not return a usable answer."
-    for _ in range(2):
+    for attempt in range(1, 3):
+        started = time.perf_counter()
+        log.info(
+            "grok %s attempt %s, model %s",
+            schema_name,
+            attempt,
+            model_name,
+        )
         try:
             payload = await asyncio.to_thread(_post, key, body)
             parsed = model.model_validate(_output_json(payload))
         except GenerationError as exc:
             last = _safe(str(exc), key)
+            log.warning(
+                "grok %s attempt %s failed after %.2fs: %s",
+                schema_name,
+                attempt,
+                time.perf_counter() - started,
+                last,
+            )
             continue
         except ValidationError:
             last = "Grok returned an answer this game cannot use."
+            log.warning(
+                "grok %s attempt %s failed after %.2fs: %s",
+                schema_name,
+                attempt,
+                time.perf_counter() - started,
+                last,
+            )
             continue
+        log.info(
+            "grok %s attempt %s ok in %.2fs",
+            schema_name,
+            attempt,
+            time.perf_counter() - started,
+        )
         return parsed
+    log.error("grok %s stopped: %s", schema_name, last)
     raise GenerationError(last)
 
 
@@ -494,10 +565,30 @@ async def forge_world(
     `on_step` is called with the index that is about to run. A query that never
     starts is never reported, so the screen does not mark work that did not happen.
     """
-    _api_key()
-    await on_step(0)
-    concepts = await generate_concepts(profile)
-    await on_step(1)
-    outline = await generate_outline(profile, concepts)
-    await on_step(2)
-    return map_outline(outline)
+    log.info(
+        "forge start: skills %s, domain %s, goal %s",
+        ", ".join(profile.skills),
+        profile.domain,
+        profile.goal,
+    )
+    try:
+        _api_key()
+        await on_step(0)
+        log.info("forge step 1: %s", forge_step_label(profile, 0))
+        concepts = await generate_concepts(profile)
+        await on_step(1)
+        log.info("forge step 2: %s", forge_step_label(profile, 1))
+        outline = await generate_outline(profile, concepts)
+        await on_step(2)
+        log.info("forge step 3: %s", forge_step_label(profile, 2))
+        world = map_outline(outline)
+    except GenerationError as exc:
+        log.error("forge stopped: %s", exc)
+        raise
+    log.info(
+        "forge mapped %r: %s zones, %s quests",
+        world.title,
+        len(world.zones),
+        sum(len(zone.questlines) for zone in world.zones),
+    )
+    return world
