@@ -31,7 +31,7 @@ class QuestlineScreen:
             return screen(body("That questline is not in this world."))
         zone, questline = found
         if not questline.written():
-            return self._unwritten(zone.name, questline)
+            return self._unwritten(questline)
         progress = self.host.session.progress  # type: ignore[union-attr]
         completed = set(progress.completed_dialog_ids)
         controls: list[ft.Control] = [
@@ -72,7 +72,7 @@ class QuestlineScreen:
 
         boss = questline.miniboss
         if boss is None:
-            return screen(body("That quest is not written yet."))
+            return screen(body("That quest has no challenge yet."))
         boss_ready = all(dialog.id in completed for dialog in questline.dialogs)
         boss_done = boss.id in progress.completed_miniboss_ids
         if boss_done:
@@ -91,20 +91,16 @@ class QuestlineScreen:
         controls.append(text_button("Back to the zone", bind(self._back)))
         return screen(*controls)
 
-    def _unwritten(self, zone_name: str, questline: Questline) -> ft.Control:
+    def _unwritten(self, questline: Questline) -> ft.Control:
         controls: list[ft.Control] = [
             heading(questline.title),
             body(questline.summary),
-            body(
-                f"Named in {zone_name}. The lessons are written when you open it.",
-                muted=True,
-            ),
         ]
         if self.error:
             controls.append(notice(self.error))
         controls.append(
             primary_button(
-                "Writing…" if self.writing else "Write this quest",
+                "Preparing…" if self.writing else "Begin",
                 bind(self.write),
                 disabled=self.writing,
             )

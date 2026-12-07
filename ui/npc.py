@@ -253,7 +253,7 @@ class NpcScreen:
             action = "View Quest"
             go = self._open(offer.questline_id)
         elif offer.status == "named":
-            label = "Named · not written yet"
+            label = "Available Quest"
             action = "View Quest"
             go = self._open(offer.questline_id)
         else:

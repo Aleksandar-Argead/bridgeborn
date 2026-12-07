@@ -27,7 +27,7 @@ XP_SEGMENTS = 4
 _STATUS = {
     "in_progress": "In progress",
     "available": "Ready",
-    "named": "Not written yet",
+    "named": "Ready",
     "cleared": "Cleared",
 }
 
@@ -261,13 +261,15 @@ class QuestsScreen:
                     ),
                 ],
             ),
-            ft.Text(record.summary, size=12, color=ON_SURFACE_VARIANT),
         ]
+        lines.append(ft.Text(record.summary, size=12, color=ON_SURFACE_VARIANT))
         if speakers:
             lines.append(
                 ft.Text(f"With {speakers}", size=12, color=ON_SURFACE_VARIANT)
             )
-        lines.append(ft.Text(self._progress_line(record), size=12, color=SECONDARY))
+        progress = self._progress_line(record)
+        if progress:
+            lines.append(ft.Text(progress, size=12, color=SECONDARY))
         if record.closed is None:
             lines.append(self._open_button(record, active=current))
         return ft.Container(
@@ -280,7 +282,7 @@ class QuestsScreen:
 
     def _progress_line(self, record: QuestRecord) -> str:
         if record.status == "named":
-            return "Written when you open it"
+            return ""
         if record.status == "cleared":
             return f"{record.earned_xp} XP"
         if record.beats:
