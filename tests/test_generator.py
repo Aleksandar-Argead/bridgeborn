@@ -9,7 +9,9 @@ from generator import (
     GenerationError,
     QuestStub,
     WorldOutline,
+    WrittenQuest,
     ZoneStub,
+    _strict_schema,
     generate_concepts,
     generate_outline,
     generate_quest,
@@ -258,6 +260,33 @@ def _quest_payload() -> dict[str, object]:
             },
         },
     }
+
+
+def test_outline_schema_keeps_fields_named_title_and_description() -> None:
+    schema = _strict_schema(WorldOutline)
+
+    def check(node: object) -> None:
+        if isinstance(node, list):
+            for item in node:
+                check(item)
+            return
+        if not isinstance(node, dict):
+            return
+        properties = node.get("properties")
+        required = node.get("required")
+        if isinstance(properties, dict) and isinstance(required, list):
+            assert required == list(properties)
+        for value in node.values():
+            check(value)
+
+    check(schema)
+    assert "title" in schema["properties"]
+    zone = schema["properties"]["zones"]["items"]["properties"]
+    assert "description" in zone
+    quest = zone["questlines"]["items"]["properties"]
+    assert "title" in quest
+    dialog = _strict_schema(WrittenQuest)["properties"]["dialogs"]["items"]
+    assert "default" not in dialog["properties"]["familiarity_anchor"]
 
 
 def test_an_unnamed_quest_is_valid_without_lessons() -> None:

@@ -528,13 +528,25 @@ def _strict_schema(model: type[Model]) -> dict[str, object]:
         if isinstance(ref, str) and ref.startswith("#/$defs/"):
             node = {**defs[ref.removeprefix("#/$defs/")], **node}
             node.pop("$ref", None)
+        # Pydantic puts these on the schema object itself. They are not fields.
+        # The properties map must not be cleaned this way: its keys are field
+        # names, and two of those names are title and description. Dropping them
+        # leaves required pointing at fields the schema no longer has, and xAI
+        # rejects that request with 400.
         node.pop("title", None)
         node.pop("description", None)
+        node.pop("default", None)
         properties = node.get("properties")
         if isinstance(properties, dict):
             node["additionalProperties"] = False
             node["required"] = list(properties)
-        return {key: inline(value) for key, value in node.items()}
+            node["properties"] = {
+                name: inline(schema) for name, schema in properties.items()
+            }
+        return {
+            key: value if key == "properties" else inline(value)
+            for key, value in node.items()
+        }
 
     schema = inline(raw)
     if not isinstance(schema, dict):
