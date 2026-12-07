@@ -1,7 +1,8 @@
-"""The quest log: every quest, and how far this character has gotten.
+"""The quest log: quests this character has picked up, plus ones still on offer.
 
-Progress is the dialogs and minibosses already saved. Opening a quest in a shut
-zone does nothing but say why. An unfinished one continues at the next lesson.
+A picked-up quest is in progress or cleared, and can be continued or reviewed.
+A quest you can still take is shown at half opacity. It does not open the zone.
+It only says who offers it, and where. Quests in a shut zone stay off this list.
 """
 
 import flet as ft
@@ -30,6 +31,24 @@ _STATUS = {
     "named": "Not written yet",
     "cleared": "Cleared",
 }
+_PICKED_UP = frozenset({"in_progress", "cleared"})
+
+
+def _shown(records: list[QuestRecord]) -> list[QuestRecord]:
+    """Picked-up quests, then ones you can take in a zone that is already open."""
+
+    return [
+        record
+        for record in records
+        if record.status in _PICKED_UP or record.closed is None
+    ]
+
+
+def _pickup_line(record: QuestRecord) -> str:
+    who = ", ".join(record.speakers)
+    if who:
+        return f"Pick up from {who} in {record.zone_name}."
+    return f"Pick up in {record.zone_name}."
 
 
 class QuestsScreen:
@@ -48,7 +67,7 @@ class QuestsScreen:
                     )
                 ]
             )
-        records = quest_log(session)
+        records = _shown(quest_log(session))
         cleared = sum(record.status == "cleared" for record in records)
         earned = sum(record.earned_xp for record in records)
         sections = self._sections(records)
@@ -86,8 +105,11 @@ class QuestsScreen:
         if record is None:
             self.host.toast("That quest is not in this world.")
             return
-        if record.closed:
-            self.host.toast(record.closed)
+        if record.status not in {"in_progress", "cleared"}:
+            if record.closed:
+                self.host.toast(record.closed)
+            else:
+                self.host.toast(_pickup_line(record))
             return
         try:
             _, quest = session.find_questline(questline_id)
@@ -218,7 +240,7 @@ class QuestsScreen:
         if not sections:
             sections.append(
                 ft.Text(
-                    "This world has no quests.",
+                    "Nothing picked up yet. Talk to someone in an open zone.",
                     size=14,
                     color=ON_SURFACE_VARIANT,
                 )
@@ -267,13 +289,19 @@ class QuestsScreen:
             lines.append(
                 ft.Text(f"With {speakers}", size=12, color=ON_SURFACE_VARIANT)
             )
+        offered = record.status not in {"in_progress", "cleared"}
         lines.append(ft.Text(self._progress_line(record), size=12, color=SECONDARY))
-        if record.closed is None:
+        if offered:
+            lines.append(
+                ft.Text(_pickup_line(record), size=12, color=ON_SURFACE_VARIANT)
+            )
+        elif record.closed is None:
             lines.append(self._open_button(record, active=current))
         return ft.Container(
             padding=16,
             border_radius=16,
             bgcolor=CONTAINER_LOW,
+            opacity=0.5 if offered else 1,
             border=ft.Border.all(1, PRIMARY if current else OUTLINE_VARIANT),
             content=ft.Column(spacing=8, controls=lines),
         )
@@ -291,12 +319,7 @@ class QuestsScreen:
         return f"{record.remaining_xp} XP left"
 
     def _open_button(self, record: QuestRecord, *, active: bool) -> ft.Control:
-        if record.status == "in_progress":
-            label = "Continue"
-        elif record.status == "cleared":
-            label = "Review"
-        else:
-            label = "Open"
+        label = "Continue" if record.status == "in_progress" else "Review"
 
         async def open_record(_: ft.ControlEvent) -> None:
             await self.open_quest(record.questline_id)
