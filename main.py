@@ -258,14 +258,15 @@ class Bridgeborn:
             return None
         self.roster.active_id = character.id
         home = f"/characters/{character.id}"
-        if leaf == "profile":
-            stack.append((f"{home}/profile", StartScreen(self), True))
-            return stack
         home_screen: Screen
         if self.session is None or self.session.world is None:
             home_screen = ForgeScreen(self)
         else:
             home_screen = ZonesScreen(self)
+        if leaf == "profile":
+            stack.append((home, home_screen, True))
+            stack.append((f"{home}/profile", StartScreen(self), True))
+            return stack
         stack.append((home, home_screen, True))
         if leaf == "character" or self.session is None or self.session.world is None:
             return stack
@@ -428,7 +429,7 @@ class Bridgeborn:
         zoning = isinstance(screen, ZoneScreen)
         mapped = (
             forging
-            or isinstance(screen, (ZonesScreen, QuestsScreen))
+            or isinstance(screen, (ZonesScreen, QuestsScreen, StartScreen))
             or zoning
         )
         own_chrome = (
