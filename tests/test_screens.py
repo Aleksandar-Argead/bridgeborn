@@ -130,6 +130,19 @@ def test_world_map_offers_entry_only_inside_the_level_band() -> None:
     assert "Requires Lv 5" in texts
 
 
+def test_character_settings_lists_the_open_profile() -> None:
+    screen = StartScreen(_Host(_session()))  # type: ignore[arg-type]
+    texts = _texts(screen.build())
+    assert "HERO PROFILE" in texts
+    assert "Character Settings" in texts
+    assert "TypeScript" in texts
+    assert "frontend web" in texts
+    assert "learn React" in texts
+    assert "Save Changes" in texts
+    assert "Switch Character" in texts
+    assert "Hero" in texts
+
+
 def test_screens_build_without_a_page() -> None:
     session = _session()
     host: Host = _Host(session)  # type: ignore[assignment]

@@ -154,6 +154,34 @@ def test_a_refresh_on_a_character_route_does_not_drop_them() -> None:
     )
 
 
+def test_hero_settings_save_keeps_the_world() -> None:
+    app, _ = _app()
+    asyncio.run(app.start())
+    app.session = _session()
+    asyncio.run(app.save_session())
+    character_id = app.roster.active().id  # type: ignore[union-attr]
+    asyncio.run(app.go(f"/characters/{character_id}/profile"))
+
+    assert isinstance(app.screen, StartScreen)
+    assert app.page.views[-1].appbar is None
+    assert [view.route for view in app.page.views] == [
+        "/",
+        "/characters",
+        f"/characters/{character_id}",
+        f"/characters/{character_id}/profile",
+    ]
+    message = asyncio.run(
+        app.screen.save_profile("Ada", "Go, Rust", "services", "learn Flet")
+    )
+    assert message is None
+    assert app.page.route == f"/characters/{character_id}/profile"
+    assert app.roster.active() is not None
+    assert app.roster.active().name == "Ada"  # type: ignore[union-attr]
+    assert app.session is not None
+    assert app.session.profile.skills == ["Go", "Rust"]
+    assert app.session.world is not None
+
+
 def test_narrow_viewport_is_not_locked_to_the_phone_width() -> None:
     app, _ = _app(width=390)
     asyncio.run(app.start())

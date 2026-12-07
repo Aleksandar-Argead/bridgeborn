@@ -192,7 +192,7 @@ class ZoneScreen:
         await self.host.go(self.host.play(""))
 
     async def _hero(self) -> None:
-        await self.host.go("/characters")
+        await self.host.go(self.host.play("/profile"))
 
     async def _open_quests(self) -> None:
         await self.host.go(self.host.play("/quests"))
