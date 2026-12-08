@@ -18,6 +18,7 @@ from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
 from ui.road import RoadScreen
 from ui.start import StartScreen
+from ui.theme import SURFACE
 from ui.zones import ZoneScreen, ZonesScreen
 
 
@@ -318,6 +319,10 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
     assert isinstance(app.screen, QuestlineScreen)
     asyncio.run(app.screen.open_miniboss())
     assert isinstance(app.screen, MinibossScreen)
+    boss = app.page.views[-1]
+    assert boss.appbar is None
+    assert boss.scroll is None
+    assert boss.bgcolor == SURFACE
     assert asyncio.run(app.screen.clear()) is True
 
     assert app.session is not None

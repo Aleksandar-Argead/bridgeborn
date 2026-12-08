@@ -39,6 +39,7 @@ from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
 from ui.road import RoadScreen, road_sheet
 from ui.start import StartScreen
+from ui.theme import CONTAINER_LOW, PRIMARY, SECONDARY
 from ui.world import MONO, build_world
 from ui.zones import ZoneScreen, ZonesScreen
 
@@ -768,6 +769,102 @@ def test_lesson_finishes_by_reading() -> None:
     assert "You received" not in again
     assert "You will receive" not in again
     assert "Back without saving" not in again
+
+
+def _back_bars(control: ft.Control) -> list[ft.Container]:
+    return [
+        box
+        for box in _controls(control, ft.Container)
+        if isinstance(box, ft.Container)
+        and box.bgcolor == CONTAINER_LOW
+        and "Back to the quest" in _texts(box)
+    ]
+
+
+def test_miniboss_uses_the_lesson_chrome() -> None:
+    session = _session()
+    assert session.world is not None
+    zone = session.world.zones[0]
+    quest = zone.questlines[0]
+    host: Host = _Host(session)  # type: ignore[assignment]
+    screen = MinibossScreen(host, zone.id, quest.id)
+    playing = screen.build()
+    texts = _texts(playing)
+    assert "Final challenge" in texts
+    assert "State Warden" in texts
+    assert "Show what you kept." in texts
+    assert "Which hook stores state?" in texts
+    assert "useState" in texts
+    assert "useMemo" in texts
+    assert "Lv 1" in texts
+    assert "0 / 100 XP" in texts
+    assert "Back to the quest" in texts
+    assert "Cleared" not in texts
+    assert "Not quite. Try another answer." not in texts
+    assert "useState keeps a value across renders." not in texts
+    assert "Worlds" not in texts
+    assert "Quests" not in texts
+    assert "Hero" not in texts
+    assert _controls(playing, ft.IconButton) == []
+
+    challenge = [
+        column
+        for column in _controls(playing, ft.Column)
+        if isinstance(column, ft.Column)
+        and "Which hook stores state?" in _texts(column)
+        and column.scroll == ft.ScrollMode.AUTO
+    ]
+    assert len(challenge) == 1
+    assert challenge[0].expand
+    card = next(
+        box
+        for box in _controls(playing, ft.Container)
+        if getattr(box, "content", None) is challenge[0]
+    )
+    assert isinstance(card, ft.Container)
+    assert card.expand
+    assert card.border == ft.Border.all(1, PRIMARY)
+
+    bars = _back_bars(playing)
+    assert len(bars) == 2
+    quiet = [bar for bar in bars if not _controls(bar, ft.Icon)]
+    emphasized = [bar for bar in bars if _controls(bar, ft.Icon)]
+    assert len(quiet) == 1 and quiet[0].visible is True
+    assert len(emphasized) == 1 and emphasized[0].visible is False
+
+    session.accept_quest(quest.id)
+    session.complete_dialog("dialog-what")
+    session.complete_dialog("dialog-how")
+    wrong = next(
+        button
+        for button in _controls(playing, ft.OutlinedButton)
+        if _texts(button) == ["useMemo"]
+    )
+    asyncio.run(wrong.on_click(None))  # type: ignore[arg-type]
+    assert "Not quite. Try another answer." in _texts(playing)
+    assert host.toasts == []
+
+    right = next(
+        button
+        for button in _controls(playing, ft.OutlinedButton)
+        if _texts(button) == ["useState"]
+    )
+    asyncio.run(right.on_click(None))  # type: ignore[arg-type]
+    assert host.toasts == ["+40 XP"]
+    assert "boss-state" in session.progress.completed_miniboss_ids
+    assert "useState keeps a value across renders." in _texts(playing)
+    assert "Cleared" in _texts(playing)
+    assert quiet[0].visible is False
+    assert emphasized[0].visible is True
+    assert wrong.disabled is True
+    assert right.disabled is True
+    assert right.style is not None
+    assert right.style.side == ft.BorderSide(1, SECONDARY)
+
+    review = _texts(screen.build())
+    assert "Cleared" in review
+    assert "useState keeps a value across renders." in review
+    assert "Back to the quest" in review
 
 
 def test_a_lesson_draws_code_apart_from_the_sentence() -> None:
