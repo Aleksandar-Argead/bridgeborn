@@ -108,6 +108,7 @@ def test_an_old_profile_without_experience_still_loads() -> None:
     assert loaded.characters[0].name == "Ada"
     assert profile.skill_names() == ["Python", "Flet"]
     assert profile.experience == "Not recorded"
+    assert profile.gaps == []
     assert profile.skills[0].skill_id == 75
     assert profile.skills[0].level == "working"
     assert profile.skills[1].skill_id is None

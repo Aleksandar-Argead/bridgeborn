@@ -9,7 +9,13 @@ from ui.dialog import DialogScreen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
 from ui.npc import NpcScreen
-from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
+from ui.onboarding import (
+    CharacterScreen,
+    DomainScreen,
+    GoalScreen,
+    LackScreen,
+    StackScreen,
+)
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
 from ui.start import StartScreen
@@ -22,6 +28,7 @@ __all__ = [
     "CharacterScreen",
     "DomainScreen",
     "GoalScreen",
+    "LackScreen",
     "StackScreen",
     "MinibossScreen",
     "NpcScreen",

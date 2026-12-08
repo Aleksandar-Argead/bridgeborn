@@ -36,10 +36,12 @@ from ui.onboarding import (
     CHARACTER,
     DOMAIN,
     GOAL,
+    LACK,
     STACK,
     CharacterScreen,
     DomainScreen,
     GoalScreen,
+    LackScreen,
     StackScreen,
 )
 from ui.questline import QuestlineScreen
@@ -297,6 +299,16 @@ class Bridgeborn:
         self._sync_chrome()
         self.page.update()
         self.consider_preload()
+        self._start_screen()
+
+    def _start_screen(self) -> None:
+        """A screen that loads on entry, such as the Lack, starts once it is showing."""
+
+        start = getattr(self.screen, "start", None)
+        run_task = getattr(self.page, "run_task", None)
+        if start is None or run_task is None:
+            return
+        run_task(start)
 
     async def view_pop(self, event: ft.ViewPopEvent) -> None:
         view = getattr(event, "view", None)
@@ -487,6 +499,7 @@ class Bridgeborn:
             STACK: StackScreen,
             DOMAIN: DomainScreen,
             GOAL: GoalScreen,
+            LACK: LackScreen,
             CHARACTER: CharacterScreen,
         }
         if path not in screens:

@@ -13,7 +13,7 @@ from ui.forge import ForgeScreen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
 from ui.npc import NpcScreen
-from ui.onboarding import CharacterScreen, StackScreen
+from ui.onboarding import CharacterScreen, GoalScreen, LackScreen, StackScreen
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
 from ui.start import StartScreen
@@ -116,6 +116,7 @@ def test_a_new_character_saves_levels_a_custom_skill_and_experience() -> None:
     assert profile.skills[1].level == "learning"
     assert profile.experience == "three years"
     assert profile.goal == "a project: billing"
+    assert profile.gaps == []
 
     restored, _ = _app(preferences=preferences)
     asyncio.run(restored.start())
@@ -136,6 +137,17 @@ def test_a_new_character_saves_levels_a_custom_skill_and_experience() -> None:
     assert restored.roster.active().name == "Ada the second"  # type: ignore[union-attr]
     assert restored.session.profile.skills[0].level == "strong"
     assert restored.session.profile.experience == "three years"
+    assert restored.session.profile.gaps == []
+
+
+def test_the_goal_opens_the_lack() -> None:
+    app, _ = _app()
+    asyncio.run(app.start())
+    asyncio.run(app.go("/onboarding"))
+    app.draft.goal = "ship APIs"
+    asyncio.run(GoalScreen(app)._next())
+    assert isinstance(app.screen, LackScreen)
+    assert app.path() == "/onboarding/lack"
 
 
 def test_two_characters_keep_separate_worlds() -> None:

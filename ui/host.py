@@ -11,18 +11,21 @@ from typing import Protocol
 
 import flet as ft
 
-from models import KnownSkill, Questline, Roster, Session
+from models import KnownSkill, Questline, Roster, Session, SkillGap
 
 
 @dataclass
 class OnboardingDraft:
-    """Answers collected across the four onboarding screens."""
+    """Answers collected across the five onboarding screens."""
 
     skills: list[KnownSkill] = field(default_factory=list)
     custom_skill: str = ""
     domain: str = ""
     experience: str = ""
     goal: str = ""
+    gaps: list[SkillGap] = field(default_factory=list)
+    gaps_for: str | None = None
+    proposing: bool = False
     name: str = ""
     error: str | None = None
 
@@ -32,6 +35,9 @@ class OnboardingDraft:
         self.domain = ""
         self.experience = ""
         self.goal = ""
+        self.gaps = []
+        self.gaps_for = None
+        self.proposing = False
         self.name = ""
         self.error = None
 

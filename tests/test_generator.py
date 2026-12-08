@@ -18,8 +18,9 @@ from generator import (
     generate_world,
     generate_zone_quests,
     map_outline,
+    propose_gaps,
 )
-from models import PlayerProfile, Questline, Zone
+from models import KnownSkill, PlayerProfile, Questline, Zone
 
 
 def _profile() -> PlayerProfile:
@@ -196,6 +197,85 @@ def test_a_logged_failure_does_not_repeat_the_key(
 
     assert "secret-value" not in caplog.text
     assert "grok concepts stopped" in caplog.text
+
+
+def test_gaps_are_parsed_without_leaking_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def post(key: str, body: dict[str, object]) -> dict[str, object]:
+        captured["key"] = key
+        captured["body"] = body
+        encoded = json.dumps(body)
+        assert "secret-value" not in encoded
+        assert "Bearer" not in encoded
+        return _answer({"skill_ids": [430, 72, 430]})
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    profile = PlayerProfile(
+        skills=[
+            KnownSkill(name="Python", level="strong"),
+            KnownSkill(name="Flet", level="learning"),
+        ],
+        domain="web APIs",
+        experience="three years",
+        goal="ship APIs",
+    )
+    gaps = asyncio.run(propose_gaps(profile))
+
+    assert [(gap.name, gap.skill_id) for gap in gaps] == [
+        ("FastAPI", 430),
+        ("Jenkins", 72),
+    ]
+    assert captured["key"] == "secret-value"
+    body = captured["body"]
+    assert isinstance(body, dict)
+    text = body["text"]
+    assert isinstance(text, dict)
+    assert text["format"]["name"] == "gaps"
+    assert text["format"]["strict"] is True
+    prompt = body["input"]
+    assert isinstance(prompt, str)
+    assert "secret-value" not in prompt
+    assert "Goal: ship APIs." in prompt
+    assert "Python, level strong, id 75" in prompt
+    assert "Flet, level learning, not in the graph" in prompt
+    assert "430 FastAPI" in prompt
+    instructions = body["instructions"]
+    assert isinstance(instructions, str)
+    assert "level strong" in instructions
+
+
+@pytest.mark.parametrize(
+    ("skill_ids", "match"),
+    [([999999], "not in the graph"), ([75], "already have at strong")],
+)
+def test_a_bad_gap_is_retried_once(
+    monkeypatch: pytest.MonkeyPatch, skill_ids: list[int], match: str
+) -> None:
+    calls = {"count": 0}
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        calls["count"] += 1
+        return _answer({"skill_ids": skill_ids})
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    profile = PlayerProfile(
+        skills=[KnownSkill(name="Python", level="strong")],
+        domain="web APIs",
+        experience="three years",
+        goal="ship APIs",
+    )
+    with pytest.raises(GenerationError, match=match) as caught:
+        asyncio.run(propose_gaps(profile))
+
+    assert calls["count"] == 2
+    assert "secret-value" not in str(caught.value)
 
 
 def test_a_key_in_the_error_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:

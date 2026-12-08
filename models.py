@@ -341,6 +341,22 @@ def _find_skill(name: str) -> GraphSkill | None:
     return _skills_by_name().get(name.strip().casefold())
 
 
+def _bind_graph_name(data: object) -> object:
+    """Store the skills.json id when the name matches, ignoring case."""
+
+    if not isinstance(data, dict):
+        return data
+    name = data.get("name")
+    if not isinstance(name, str):
+        return data
+    cleaned = name.strip()
+    found = _find_skill(cleaned)
+    bound = dict(data)
+    bound["name"] = cleaned
+    bound["skill_id"] = None if found is None else found.id
+    return bound
+
+
 @lru_cache(maxsize=1)
 def skill_groups() -> tuple[tuple[str, tuple[GraphSkill, ...]], ...]:
     """Skills grouped under each root category.
@@ -390,17 +406,7 @@ class KnownSkill(Model):
     @model_validator(mode="before")
     @classmethod
     def bind_graph_id(cls, data: object) -> object:
-        if not isinstance(data, dict):
-            return data
-        name = data.get("name")
-        if not isinstance(name, str):
-            return data
-        cleaned = name.strip()
-        found = _find_skill(cleaned)
-        bound = dict(data)
-        bound["name"] = cleaned
-        bound["skill_id"] = None if found is None else found.id
-        return bound
+        return _bind_graph_name(data)
 
     def cycled(self) -> Self:
         """The same skill at the next level."""
@@ -408,18 +414,36 @@ class KnownSkill(Model):
         return self.model_copy(update={"level": next_skill_level(self.level)})
 
 
+class SkillGap(Model):
+    """One skill the road will teach.
+
+    skill_id is the skills.json id when the name matches, ignoring case.
+    A typed name that is not in the graph stays custom, with skill_id unset.
+    """
+
+    name: str = Field(min_length=1)
+    skill_id: int | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def bind_graph_id(cls, data: object) -> object:
+        return _bind_graph_name(data)
+
+
 class PlayerProfile(Model):
     """The brief a world is forged from.
 
     skills used to be a list of strings. Those saves still open: each name is
     matched to the graph at level working, and a missing experience becomes
-    "Not recorded".
+    "Not recorded". gaps is the road chosen on the Lack step. A save from
+    before that step has no gaps and loads as an empty list.
     """
 
     skills: list[KnownSkill] = Field(min_length=1)
     domain: str = Field(min_length=1)
     experience: str = Field(min_length=1)
     goal: str = Field(min_length=1)
+    gaps: list[SkillGap] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -442,6 +466,8 @@ class PlayerProfile(Model):
             ]
         if "experience" not in updated or updated.get("experience") is None:
             updated["experience"] = "Not recorded"
+        if updated.get("gaps") is None:
+            updated["gaps"] = []
         return updated
 
     @field_validator("experience")
@@ -456,6 +482,42 @@ class PlayerProfile(Model):
         """Names in the order the player listed them. The forge uses these."""
 
         return [skill.name for skill in self.skills]
+
+
+def fallback_gaps(profile: PlayerProfile) -> list[SkillGap]:
+    """Graph skills to offer when the model call fails.
+
+    The goal is matched to a skill name, ignoring case. A match uses that
+    node's direct children. Otherwise the children of the player's known graph
+    skills are used, in the order those skills were listed. Skills they already
+    have are dropped. An empty result stays empty: nothing is invented.
+    """
+
+    def children(skill_id: int) -> list[GraphSkill]:
+        return [skill for skill in skill_graph() if skill.parent_id == skill_id]
+
+    goal = _find_skill(profile.goal)
+    if goal is not None:
+        nodes = children(goal.id)
+    else:
+        nodes = []
+        seen_parents: set[int] = set()
+        for known in profile.skills:
+            if known.skill_id is None or known.skill_id in seen_parents:
+                continue
+            seen_parents.add(known.skill_id)
+            nodes.extend(children(known.skill_id))
+
+    have_ids = {skill.skill_id for skill in profile.skills if skill.skill_id is not None}
+    have_names = {skill.name.casefold() for skill in profile.skills}
+    gaps: list[SkillGap] = []
+    seen: set[int] = set()
+    for node in nodes:
+        if node.id in seen or node.id in have_ids or node.name.casefold() in have_names:
+            continue
+        seen.add(node.id)
+        gaps.append(SkillGap(name=node.name, skill_id=node.id))
+    return gaps
 
 
 class Progress(Model):

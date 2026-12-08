@@ -1,6 +1,7 @@
 import asyncio
 
 import flet as ft
+import pytest
 
 from generator import GenerationError
 from models import (
@@ -10,6 +11,7 @@ from models import (
     Questline,
     Roster,
     Session,
+    SkillGap,
     TeachingDialog,
 )
 from tests.test_models import _session
@@ -18,7 +20,15 @@ from ui.forge import ForgeScreen
 from ui.host import Host, OnboardingDraft
 from ui.miniboss import MinibossScreen
 from ui.npc import NpcScreen
-from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
+from ui.onboarding import (
+    CHARACTER,
+    CharacterScreen,
+    DomainScreen,
+    GapEditor,
+    GoalScreen,
+    LackScreen,
+    StackScreen,
+)
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
 from ui.start import StartScreen
@@ -266,6 +276,151 @@ def test_hero_shows_each_skill_level_and_experience_as_text() -> None:
     assert [field.value for field in fields] == ["Python"]
 
 
+def _next_button(control: ft.Control) -> ft.OutlinedButton:
+    buttons = [
+        button
+        for button in _controls(control, ft.OutlinedButton)
+        if isinstance(button, ft.OutlinedButton) and "Next" in _texts(button)
+    ]
+    assert len(buttons) == 1
+    return buttons[0]
+
+
+def test_a_failed_gap_call_shows_the_error_and_the_graph(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fail(_profile: object) -> list[object]:
+        raise GenerationError("Grok did not answer.")
+
+    monkeypatch.setattr("ui.onboarding.lack.propose_gaps", fail)
+    host = _Host()
+    host.draft.skills = [KnownSkill(name="Git", level="working")]
+    host.draft.domain = "tools"
+    host.draft.experience = "a year"
+    host.draft.goal = "Python"
+    screen = LackScreen(host)
+    asyncio.run(screen.start())
+
+    texts = _texts(screen.build())
+    assert host.draft.error == "Grok did not answer."
+    assert "Grok did not answer." in texts
+    assert any("A road is four skills." in text for text in texts)
+    assert "Step 4 of 5" in texts
+    assert [gap.name for gap in screen.editor.gaps] == [
+        "FastAPI",
+        "Django",
+        "Pandas",
+        "NumPy",
+        "Flask",
+        "LangChain",
+    ]
+    assert "1. FastAPI" in texts
+    assert _next_button(screen.build()).disabled is True
+
+
+def test_a_gap_call_is_dropped_when_the_goal_changes_mid_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = _Host()
+    host.draft.skills = [KnownSkill(name="Git", level="working")]
+    host.draft.domain = "tools"
+    host.draft.experience = "a year"
+    host.draft.goal = "Python"
+    calls = {"count": 0}
+
+    async def fail(profile: PlayerProfile) -> list[SkillGap]:
+        calls["count"] += 1
+        if profile.goal == "Python":
+            host.draft.goal = "Rust"
+        raise GenerationError("Grok did not answer.")
+
+    monkeypatch.setattr("ui.onboarding.lack.propose_gaps", fail)
+    screen = LackScreen(host)
+    asyncio.run(screen.start())
+
+    assert calls["count"] == 2
+    assert host.draft.goal == "Rust"
+    assert host.draft.gaps_for == "Rust"
+    assert host.draft.gaps == []
+    assert host.draft.error == "Grok did not answer."
+    assert "1. FastAPI" not in _texts(screen.build())
+
+
+def test_lack_next_stays_blocked_until_four_and_saves_that_order() -> None:
+    host = _Host()
+    host.draft.skills = [KnownSkill(name="Python", level="strong")]
+    host.draft.domain = "web APIs"
+    host.draft.experience = "three years"
+    host.draft.goal = "ship APIs"
+    host.draft.name = "Ada"
+    host.draft.gaps_for = "ship APIs"
+    screen = LackScreen(host)
+    gone: list[str] = []
+
+    async def go(route: str) -> None:
+        gone.append(route)
+
+    host.go = go  # type: ignore[method-assign]
+    for count in (0, 1, 2, 3, 5, 6):
+        host.draft.gaps = [SkillGap(name=f"Extra {index}") for index in range(count)]
+        screen.editor.gaps = host.draft.gaps
+        assert _next_button(screen.build()).disabled is True
+        asyncio.run(screen._next())
+        assert gone == []
+
+    host.draft.gaps = []
+    screen.editor.gaps = host.draft.gaps
+    assert screen.editor.add("Flask") is None
+    assert screen.editor.add("Django") is None
+    assert screen.editor.add("Pandas") is None
+    assert screen.editor.add("NumPy") is None
+    assert screen.editor.add("Bridgeborn") is None
+    assert "5. Bridgeborn" in _texts(screen.build())
+    assert "+ FastAPI" in _texts(screen.build())
+    assert _next_button(screen.build()).disabled is True
+    assert screen.editor.remove(3) is True
+    texts = _texts(screen.build())
+    assert not any(text[:1].isdigit() and text.endswith("NumPy") for text in texts)
+    assert "4. Bridgeborn" in texts
+    screen.editor.move(0, 1)
+    assert [gap.name for gap in screen.editor.gaps] == [
+        "Django",
+        "Flask",
+        "Pandas",
+        "Bridgeborn",
+    ]
+    assert _next_button(screen.build()).disabled is False
+    asyncio.run(screen._next())
+    assert gone == [CHARACTER]
+    asyncio.run(CharacterScreen(host)._next())  # type: ignore[arg-type]
+    character = host.roster.active()
+    assert character is not None
+    assert [gap.name for gap in character.session.profile.gaps] == [
+        "Django",
+        "Flask",
+        "Pandas",
+        "Bridgeborn",
+    ]
+    assert character.session.profile.gaps[0].skill_id == 57
+    assert character.session.profile.gaps[1].skill_id == 58
+    assert character.session.profile.gaps[3].skill_id is None
+
+
+def test_a_locked_gap_cannot_be_removed_and_a_typed_match_keeps_its_id() -> None:
+    editor = GapEditor(
+        [SkillGap(name="Django"), SkillGap(name="Flask")],
+        locked={"django"},
+    )
+    assert editor.remove(0) is False
+    assert [gap.name for gap in editor.gaps] == ["Django", "Flask"]
+    assert editor.remove(1) is True
+    assert "Remove" not in _texts(editor.build())
+    assert editor.add("Django") == "That skill is already on the road."
+    assert editor.add("react.js") is None
+    assert editor.gaps[-1].name == "react.js"
+    assert editor.gaps[-1].skill_id == 9
+
+
 def test_screens_build_without_a_page() -> None:
     session = _session()
     host: Host = _Host(session)  # type: ignore[assignment]
@@ -276,6 +431,7 @@ def test_screens_build_without_a_page() -> None:
     assert StackScreen(host).build() is not None
     assert DomainScreen(host).build() is not None
     assert GoalScreen(host).build() is not None
+    assert LackScreen(host).build() is not None
     assert CharacterScreen(host).build() is not None
     zones = ZonesScreen(host)
     assert zones.build() is not None

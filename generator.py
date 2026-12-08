@@ -34,9 +34,11 @@ from models import (
     MultipleChoiceGame,
     PlayerProfile,
     Questline,
+    SkillGap,
     TeachingDialog,
     World,
     Zone,
+    skill_graph,
 )
 
 XAI_API_KEY_ENV = "XAI_API_KEY"
@@ -456,9 +458,18 @@ def _scoped_id(quest_id: str, raw: str) -> str:
 
 
 async def _complete(
-    model: type[ModelT], schema_name: str, instructions: str, prompt: str
+    model: type[ModelT],
+    schema_name: str,
+    instructions: str,
+    prompt: str,
+    *,
+    accept: Callable[[ModelT], None] | None = None,
 ) -> ModelT:
-    """Ask Grok for one structured answer. One retry, then a visible error."""
+    """Ask Grok for one structured answer. One retry, then a visible error.
+
+    `accept` rejects a parsed answer for that same retry. Callers that omit it
+    are unchanged.
+    """
 
     key = _api_key()
     model_name = os.environ.get(XAI_MODEL_ENV, "").strip() or DEFAULT_MODEL
@@ -488,6 +499,8 @@ async def _complete(
         try:
             payload = await asyncio.to_thread(_post, key, body)
             parsed = model.model_validate(_output_json(payload))
+            if accept is not None:
+                accept(parsed)
         except GenerationError as exc:
             last = _safe(str(exc), key)
             log.warning(
@@ -617,6 +630,90 @@ def _safe(message: str, key: str) -> str:
     if key and key in message:
         return "Grok did not return a usable answer."
     return message
+
+
+class GapProposal(Model):
+    """Skill ids the player still needs. Any length. Ids only, no names."""
+
+    skill_ids: list[int]
+
+
+def _reject_unusable_gaps(proposal: GapProposal, forbidden: set[int]) -> None:
+    """A proposed id must exist, and must not be a skill they have at strong."""
+
+    known = {skill.id for skill in skill_graph()}
+    for skill_id in proposal.skill_ids:
+        if skill_id not in known:
+            raise GenerationError("Grok proposed a skill that is not in the graph.")
+        if skill_id in forbidden:
+            raise GenerationError(
+                "Grok proposed a skill you already have at strong."
+            )
+
+
+def _gaps_from_ids(skill_ids: list[int]) -> list[SkillGap]:
+    by_id = {skill.id: skill for skill in skill_graph()}
+    gaps: list[SkillGap] = []
+    seen: set[int] = set()
+    for skill_id in skill_ids:
+        if skill_id in seen:
+            continue
+        seen.add(skill_id)
+        skill = by_id[skill_id]
+        gaps.append(SkillGap(name=skill.name, skill_id=skill.id))
+    return gaps
+
+
+async def propose_gaps(profile: PlayerProfile) -> list[SkillGap]:
+    """One Grok call for the skills this player still needs.
+
+    The list may be longer or shorter than four. Ids that are not in
+    skills.json, or that the player already has at level strong, are rejected
+    and the call is retried once.
+    """
+
+    forbidden = {
+        skill.skill_id
+        for skill in profile.skills
+        if skill.level == "strong" and skill.skill_id is not None
+    }
+    log.info(
+        "proposing gaps toward %s; strong ids %s",
+        profile.goal,
+        ", ".join(str(skill_id) for skill_id in sorted(forbidden)) or "none",
+    )
+    catalog = "\n".join(f"{skill.id} {skill.name}" for skill in skill_graph())
+    known = "\n".join(
+        f"{skill.name}, level {skill.level}"
+        + (
+            f", id {skill.skill_id}"
+            if skill.skill_id is not None
+            else ", not in the graph"
+        )
+        for skill in profile.skills
+    )
+    result = await _complete(
+        GapProposal,
+        "gaps",
+        (
+            "Choose the skills this player still needs to learn. Return their "
+            "ids from the catalog and nothing else. The list may be longer or "
+            "shorter than four. Do not return an id that is not in the catalog. "
+            "Do not return a skill the player already has at level strong. "
+            "Do not invent skills."
+        ),
+        (
+            f"Goal: {profile.goal}.\n"
+            f"Domain: {profile.domain}.\n"
+            f"Experience: {profile.experience}.\n"
+            f"Skills they already have:\n{known}\n"
+            f"Catalog of id and name:\n{catalog}"
+        ),
+        accept=lambda proposal: _reject_unusable_gaps(proposal, forbidden),
+    )
+    gaps = _gaps_from_ids(result.skill_ids)
+    log.info("proposed gaps: %s", ", ".join(gap.name for gap in gaps) or "none")
+    return gaps
 
 
 async def generate_world(profile: PlayerProfile) -> World:

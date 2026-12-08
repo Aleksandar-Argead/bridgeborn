@@ -1,11 +1,11 @@
-"""Character. Fourth onboarding screen."""
+"""Character. Fifth onboarding screen."""
 
 import flet as ft
 
 from models import portrait_url
 from ui.host import Host
 from ui.onboarding.parts import (
-    GOAL,
+    LACK,
     answer_field,
     remember,
     save_character,
@@ -28,7 +28,7 @@ class CharacterScreen:
         draft = self.host.draft
         middle: list[ft.Control] = [
             step_copy(
-                "Step 4 · Hero",
+                "Step 5 · Hero",
                 "Name your hero",
                 "This character keeps this world. The others stay their own.",
             ),
@@ -44,13 +44,13 @@ class CharacterScreen:
         ]
         bottom: list[ft.Control] = [
             step_error(draft.error),
-            step_footer(3, on_back=self._back, on_next=self._next, last=True),
+            step_footer(4, on_back=self._back, on_next=self._next, last=True),
         ]
         return ft.Column(
             expand=True,
             spacing=0,
             controls=[
-                step_header(4),
+                step_header(5),
                 ft.Container(
                     expand=True,
                     padding=ft.Padding.symmetric(horizontal=16),
@@ -86,7 +86,7 @@ class CharacterScreen:
 
     async def _back(self) -> None:
         self.host.draft.error = None
-        await self.host.go(GOAL)
+        await self.host.go(LACK)
 
     async def _next(self) -> None:
         draft = self.host.draft

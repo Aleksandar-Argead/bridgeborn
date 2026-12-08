@@ -24,12 +24,13 @@ from ui.theme import (
 )
 from ui.widgets import notice
 
-STEPS = 4
+STEPS = 5
 STACK = "/onboarding"
 DOMAIN = "/onboarding/domain"
 GOAL = "/onboarding/goal"
+LACK = "/onboarding/lack"
 CHARACTER = "/onboarding/character"
-ROUTES = (STACK, DOMAIN, GOAL, CHARACTER)
+ROUTES = (STACK, DOMAIN, GOAL, LACK, CHARACTER)
 
 
 def step_error(message: str | None) -> ft.Control:
@@ -142,10 +143,16 @@ def answer_field(
     )
 
 
-def chip(label: str, on_click: Callable[[], Awaitable[None]]) -> ft.Control:
+def chip(
+    label: str,
+    on_click: Callable[[], Awaitable[None]],
+    *,
+    disabled: bool = False,
+) -> ft.Control:
     return ft.OutlinedButton(
         content=ft.Text(label, size=12, color=ON_SURFACE),
         height=36,
+        disabled=disabled,
         style=ft.ButtonStyle(
             side=ft.BorderSide(1, OUTLINE_VARIANT),
             bgcolor=CONTAINER,
@@ -192,6 +199,7 @@ def step_footer(
     on_back: Callable[[], Awaitable[None]],
     on_next: Callable[[], Awaitable[None]],
     last: bool = False,
+    next_disabled: bool = False,
 ) -> ft.Control:
     dots: list[ft.Control] = [
         ft.Container(
@@ -235,6 +243,7 @@ def step_footer(
                 ],
             ),
             height=44,
+            disabled=next_disabled,
             style=ft.ButtonStyle(
                 color=ON_SURFACE,
                 side=ft.BorderSide(1, OUTLINE),
@@ -289,6 +298,7 @@ async def save_character(
             domain=draft.domain,
             experience=draft.experience,
             goal=draft.goal,
+            gaps=draft.gaps,
         )
     except ValidationError:
         return "That profile is missing something. Check the fields."

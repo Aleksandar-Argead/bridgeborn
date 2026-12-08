@@ -12,6 +12,7 @@ from models import (
     KnownSkill,
     MultipleChoiceGame,
     PlayerProfile,
+    SkillGap,
     ProgressionError,
     Questline,
     Session,
@@ -22,6 +23,7 @@ from models import (
     parse_skill_list,
     people_in,
     portrait_url,
+    fallback_gaps,
     quest_log,
     quest_step,
 )
@@ -554,3 +556,54 @@ def test_experience_is_kept_and_blank_is_rejected() -> None:
             experience="   ",
             goal="learn Go",
         )
+
+
+def test_a_gap_keeps_a_graph_id_and_an_old_profile_has_none() -> None:
+    matched = SkillGap(name=" fastapi ")
+    assert matched.name == "fastapi"
+    assert matched.skill_id == 430
+    custom = SkillGap(name="Bridgeborn")
+    assert custom.skill_id is None
+    legacy = PlayerProfile.model_validate(
+        {"skills": ["Python"], "domain": "web APIs", "goal": "learn Go"}
+    )
+    assert legacy.gaps == []
+    assert PlayerProfile.model_validate(legacy.model_dump()).gaps == []
+
+
+def test_fallback_gaps_follow_the_goal_then_known_skills() -> None:
+    by_goal = PlayerProfile(
+        skills=["Git"], domain="tools", experience="a year", goal=" python "
+    )
+    assert [gap.name for gap in fallback_gaps(by_goal)] == [
+        "FastAPI",
+        "Django",
+        "Pandas",
+        "NumPy",
+        "Flask",
+        "LangChain",
+    ]
+    leaf = PlayerProfile(
+        skills=["Git"], domain="tools", experience="a year", goal="FastAPI"
+    )
+    assert fallback_gaps(leaf) == []
+    known = PlayerProfile(
+        skills=[
+            KnownSkill(name="Python", level="working"),
+            KnownSkill(name="FastAPI", level="learning"),
+        ],
+        domain="web APIs",
+        experience="a year",
+        goal="a billing project",
+    )
+    assert [gap.name for gap in fallback_gaps(known)] == [
+        "Django",
+        "Pandas",
+        "NumPy",
+        "Flask",
+        "LangChain",
+    ]
+    custom_only = PlayerProfile(
+        skills=["Flet"], domain="apps", experience="a year", goal="ship a game"
+    )
+    assert fallback_gaps(custom_only) == []

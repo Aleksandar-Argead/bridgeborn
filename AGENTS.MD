@@ -59,7 +59,7 @@ bridgeborn/
 │   ├── host.py # What a screen may ask the shell (go, save, toast)
 │   ├── theme.py # Shared dark palette
 │   ├── widgets.py # Shared mobile-first layout helpers
-│   ├── onboarding/ # stack, domain, goal, character
+│   ├── onboarding/ # stack, domain, goal, lack, character
 │   ├── start.py # Edit an existing profile
 │   ├── zones.py # Zones screen and one zone screen
 │   ├── questline.py # Questline screen

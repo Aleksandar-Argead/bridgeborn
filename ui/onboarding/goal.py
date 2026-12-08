@@ -6,8 +6,8 @@ import flet as ft
 
 from ui.host import Host
 from ui.onboarding.parts import (
-    CHARACTER,
     DOMAIN,
+    LACK,
     answer_field,
     chip,
     chip_row,
@@ -93,4 +93,4 @@ class GoalScreen:
             self.host.refresh()
             return
         self.host.draft.error = None
-        await self.host.go(CHARACTER)
+        await self.host.go(LACK)
