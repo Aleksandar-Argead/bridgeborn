@@ -6,27 +6,31 @@ character holds their own world and progress, and a screen only reads the
 character the current route opened.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import flet as ft
 
-from models import Questline, Roster, Session
+from models import KnownSkill, Questline, Roster, Session
 
 
 @dataclass
 class OnboardingDraft:
     """Answers collected across the four onboarding screens."""
 
-    skills: str = ""
+    skills: list[KnownSkill] = field(default_factory=list)
+    custom_skill: str = ""
     domain: str = ""
+    experience: str = ""
     goal: str = ""
     name: str = ""
     error: str | None = None
 
     def clear(self) -> None:
-        self.skills = ""
+        self.skills = []
+        self.custom_skill = ""
         self.domain = ""
+        self.experience = ""
         self.goal = ""
         self.name = ""
         self.error = None

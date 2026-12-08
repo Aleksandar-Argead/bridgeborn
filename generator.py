@@ -89,7 +89,7 @@ ZONE_CASTS: tuple[tuple[str, ...], ...] = (
 
 
 def forge_step_label(profile: PlayerProfile, index: int) -> str:
-    skill = profile.skills[0]
+    skill = profile.skill_names()[0]
     labels = (
         f"Name four concepts from {skill} toward {profile.goal}",
         "Name four zones and the quests in each",
@@ -255,7 +255,7 @@ async def generate_concepts(profile: PlayerProfile) -> list[str]:
     """Four concept names, one per zone, from the stack toward the goal."""
     log.info(
         "naming concepts from %s toward %s",
-        ", ".join(profile.skills),
+        ", ".join(profile.skill_names()),
         profile.goal,
     )
     result = await _complete(
@@ -268,7 +268,7 @@ async def generate_concepts(profile: PlayerProfile) -> list[str]:
             "Use the domain only as the setting for examples."
         ),
         (
-            f"Current skills: {', '.join(profile.skills)}.\n"
+            f"Current skills: {', '.join(profile.skill_names())}.\n"
             f"Domain: {profile.domain}.\n"
             f"Goal: {profile.goal}."
         ),
@@ -300,7 +300,7 @@ async def generate_outline(profile: PlayerProfile, concepts: list[str]) -> World
             "speakers must be copied from that zone's allowed list. Do not invent people."
         ),
         (
-            f"World for someone who knows {', '.join(profile.skills)} "
+            f"World for someone who knows {', '.join(profile.skill_names())} "
             f"in {profile.domain} and wants {profile.goal}.\n"
             f"Concepts, in zone order:\n"
             + "\n".join(
@@ -343,7 +343,7 @@ async def generate_zone_quests(profile: PlayerProfile, zone: Zone) -> list[Quest
             "speakers must be copied from the allowed list. Do not invent people."
         ),
         (
-            f"Player knows {', '.join(profile.skills)} in {profile.domain}.\n"
+            f"Player knows {', '.join(profile.skill_names())} in {profile.domain}.\n"
             f"Goal: {profile.goal}.\n"
             f"Zone: {zone.name}. {zone.description}\n"
             f"Allowed speakers: {', '.join(cast)}."
@@ -403,7 +403,7 @@ async def generate_quest(
             "the player's domain for the examples. Ids are short unique slugs."
         ),
         (
-            f"Player knows {', '.join(profile.skills)} in {profile.domain}.\n"
+            f"Player knows {', '.join(profile.skill_names())} in {profile.domain}.\n"
             f"Goal: {profile.goal}.\n"
             f"Zone: {zone.name}. {zone.description}\n"
             f"Quest: {questline.title}. {questline.summary}\n"
@@ -638,7 +638,7 @@ async def forge_world(
     """
     log.info(
         "forge start: skills %s, domain %s, goal %s",
-        ", ".join(profile.skills),
+        ", ".join(profile.skill_names()),
         profile.domain,
         profile.goal,
     )

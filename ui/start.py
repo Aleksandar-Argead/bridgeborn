@@ -1,15 +1,15 @@
 """Character settings. The Hero tab.
 
-Name belongs to the open character and can change. Skills, domain, and goal
-are fixed after onboarding, because the world was forged from them. The
-portrait is loaded from a DiceBear URL, not stored on the character. Saving
-updates the name and leaves the profile and the world alone. Switching
-characters leaves this screen for the roster.
+Name belongs to the open character and can change. Skills, experience, domain,
+and goal are fixed after onboarding. The world was forged from the skill names,
+the domain, and the goal. The portrait is loaded from a DiceBear URL, not
+stored on the character. Saving updates the name and leaves the profile and
+the world alone. Switching characters leaves this screen for the roster.
 """
 
 import flet as ft
 
-from models import portrait_url
+from models import KnownSkill, portrait_url
 from ui.host import Host
 from ui.theme import (
     CONTAINER,
@@ -39,7 +39,7 @@ class StartScreen:
         self.preview = ft.Image(src="", width=64, height=64, fit=ft.BoxFit.COVER)
         self.choices: list[ft.Container] = []
         self.status = ft.Text(
-            "Only the name is saved. Skills, domain, and goal stay fixed.",
+            "Only the name is saved. Skills, experience, domain, and goal stay fixed.",
             size=12,
             color=ON_SURFACE_VARIANT,
             text_align=ft.TextAlign.CENTER,
@@ -53,7 +53,8 @@ class StartScreen:
         self.preview.src = shown
         name = self._input(character.name if character else "", multiline=False)
         domain = profile.domain if profile else ""
-        skills = ", ".join(profile.skills) if profile else ""
+        experience = profile.experience if profile else ""
+        skills = profile.skills if profile else []
         goal = profile.goal if profile else ""
         if self.load_error:
             self.status.value = self.load_error
@@ -80,7 +81,7 @@ class StartScreen:
                         controls=[
                             self._title(),
                             self._identity(name, shown),
-                            self._path(domain, skills, goal),
+                            self._path(domain, experience, skills, goal),
                             self._actions(save),
                         ],
                     ),
@@ -195,12 +196,33 @@ class StartScreen:
             content=ft.Image(src=url, width=32, height=32, fit=ft.BoxFit.COVER),
         )
 
-    def _path(self, domain: str, skills: str, goal: str) -> ft.Control:
+    def _path(
+        self, domain: str, experience: str, skills: list[KnownSkill], goal: str
+    ) -> ft.Control:
         return self._card(
             self._fixed("Current Domain", domain),
-            self._fixed("Current Skills", skills),
+            self._fixed("Experience", experience),
+            self._skills(skills),
             self._fixed("Target Goal", goal),
         )
+
+    def _skills(self, skills: list[KnownSkill]) -> ft.Control:
+        lines: list[ft.Control] = [
+            ft.Text(
+                "Current Skills",
+                size=12,
+                weight=ft.FontWeight.W_600,
+                color=PRIMARY,
+            )
+        ]
+        if not skills:
+            lines.append(ft.Text("-", size=14, color=ON_SURFACE))
+        else:
+            lines.extend(
+                ft.Text(f"{skill.name} · {skill.level}", size=14, color=ON_SURFACE)
+                for skill in skills
+            )
+        return ft.Column(spacing=4, controls=lines)
 
     def _actions(self, save: Click) -> ft.Control:
         return ft.Column(

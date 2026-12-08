@@ -3,7 +3,7 @@ import asyncio
 import flet as ft
 
 from main import PHONE_WIDTH, Bridgeborn, app_view
-from models import DIALOG_XP, MINIBOSS_XP, Questline, Zone
+from models import DIALOG_XP, MINIBOSS_XP, KnownSkill, Questline, Zone
 from state import SessionStore
 from tests.test_models import _session
 from tests.test_state import MemoryPreferences
@@ -13,7 +13,7 @@ from ui.forge import ForgeScreen
 from ui.lobby import LobbyScreen
 from ui.miniboss import MinibossScreen
 from ui.npc import NpcScreen
-from ui.onboarding import StackScreen
+from ui.onboarding import CharacterScreen, StackScreen
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
 from ui.start import StartScreen
@@ -73,7 +73,7 @@ def test_new_player_profile_is_saved_and_restored() -> None:
     )
     assert message is None
     assert app.session is not None
-    assert app.session.profile.skills == ["Go", "Rust"]
+    assert app.session.profile.skill_names() == ["Go", "Rust"]
     assert app.roster.active() is not None
     assert app.roster.active().name == "Ada"  # type: ignore[union-attr]
     assert isinstance(app.screen, ForgeScreen)
@@ -89,6 +89,53 @@ def test_new_player_profile_is_saved_and_restored() -> None:
     assert restored.session.profile.goal == "learn Flet"
     assert restored.level_text.value == "Lv 1"
     assert isinstance(restored.screen, ForgeScreen)
+
+
+def test_a_new_character_saves_levels_a_custom_skill_and_experience() -> None:
+    app, preferences = _app()
+    asyncio.run(app.start())
+    assert isinstance(app.screen, LobbyScreen)
+    asyncio.run(app.screen.enter())
+    app.draft.skills = [
+        KnownSkill(name="Python", level="strong"),
+        KnownSkill(name="Flet", level="learning"),
+    ]
+    app.draft.domain = "web APIs"
+    app.draft.experience = "three years"
+    app.draft.goal = "a project: billing"
+    app.draft.name = "Ada"
+    asyncio.run(CharacterScreen(app)._next())
+
+    assert app.draft.error is None
+    assert app.session is not None
+    profile = app.session.profile
+    assert profile.skill_names() == ["Python", "Flet"]
+    assert profile.skills[0].skill_id == 75
+    assert profile.skills[0].level == "strong"
+    assert profile.skills[1].skill_id is None
+    assert profile.skills[1].level == "learning"
+    assert profile.experience == "three years"
+    assert profile.goal == "a project: billing"
+
+    restored, _ = _app(preferences=preferences)
+    asyncio.run(restored.start())
+    assert isinstance(restored.screen, LobbyScreen)
+    asyncio.run(restored.screen.enter())
+    character_id = restored.roster.characters[0].id
+    asyncio.run(restored.go(f"/characters/{character_id}/profile"))
+    assert isinstance(restored.screen, StartScreen)
+    assert restored.session is not None
+    saved = restored.session.profile
+    assert saved.skills[0].level == "strong"
+    assert saved.skills[1].name == "Flet"
+    assert saved.skills[1].level == "learning"
+    assert saved.experience == "three years"
+    message = asyncio.run(restored.screen.save_profile("Ada the second"))
+    assert message is None
+    assert restored.roster.active() is not None
+    assert restored.roster.active().name == "Ada the second"  # type: ignore[union-attr]
+    assert restored.session.profile.skills[0].level == "strong"
+    assert restored.session.profile.experience == "three years"
 
 
 def test_two_characters_keep_separate_worlds() -> None:
@@ -176,7 +223,9 @@ def test_hero_settings_save_keeps_the_world() -> None:
     assert app.roster.active() is not None
     assert app.roster.active().name == "Ada"  # type: ignore[union-attr]
     assert app.session is not None
-    assert app.session.profile.skills == ["TypeScript"]
+    assert app.session.profile.skill_names() == ["TypeScript"]
+    assert app.session.profile.skills[0].level == "working"
+    assert app.session.profile.experience == "Not recorded"
     assert app.session.profile.domain == "frontend web"
     assert app.session.profile.goal == "learn React"
     assert app.session.world is not None

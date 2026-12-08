@@ -37,7 +37,7 @@ class ForgeScreen:
         if session is None or character is None:
             return ft.Text("No character is open.", color=ON_SURFACE)
         profile = session.profile
-        skill = profile.skills[0]
+        skill = profile.skill_names()[0]
         percent = 0 if self.active < 0 else int((self.done + 1) / FORGE_STEPS * 100)
         badge = "Not started" if self.active < 0 else f"Forging · {percent}%"
         middle: list[ft.Control] = [

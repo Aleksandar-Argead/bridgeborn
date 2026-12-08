@@ -39,7 +39,7 @@ class GoalScreen:
             step_copy(
                 "Step 3 · Destiny",
                 "What is your goal?",
-                "Name the stack, role, or domain you want to master.",
+                "It can be a role, a project, or a new stack.",
             ),
             chip_row(chips, caption="Popular goals"),
             answer_field(

@@ -9,6 +9,7 @@ from models import (
     Choice,
     DialogBlock,
     Miniboss,
+    KnownSkill,
     MultipleChoiceGame,
     PlayerProfile,
     ProgressionError,
@@ -501,3 +502,55 @@ def test_quest_log_tracks_beats_xp_and_a_shut_zone() -> None:
     assert cleared.earned_xp == DIALOG_XP * 2 + MINIBOSS_XP
     assert cleared.remaining_xp == 0
     assert quest_log(session)[1].closed is None
+
+
+def test_legacy_skills_match_the_graph_and_fill_experience() -> None:
+    profile = PlayerProfile.model_validate(
+        {
+            "skills": [" python ", "Flet"],
+            "domain": "web APIs",
+            "goal": "learn Go",
+        }
+    )
+    assert profile.experience == "Not recorded"
+    assert profile.skill_names() == ["python", "Flet"]
+    assert profile.skills[0].skill_id == 75
+    assert profile.skills[0].level == "working"
+    assert profile.skills[1].skill_id is None
+    assert profile.skills[1].level == "working"
+
+
+def test_a_level_is_one_of_three_and_cycles() -> None:
+    skill = KnownSkill(name="TypeScript", level="learning")
+    assert skill.skill_id == 26
+    assert skill.cycled().level == "working"
+    assert skill.cycled().cycled().level == "strong"
+    assert skill.cycled().cycled().cycled().level == "learning"
+    assert skill.cycled().skill_id == 26
+    bad = "expert"
+    with pytest.raises(ValidationError):
+        KnownSkill(name="TypeScript", level=bad)  # type: ignore[arg-type]
+
+
+def test_experience_is_kept_and_blank_is_rejected() -> None:
+    kept = PlayerProfile(
+        skills=[KnownSkill(name="Python", level="strong")],
+        domain="web APIs",
+        experience=" three years ",
+        goal="a project: billing",
+    )
+    assert kept.experience == "three years"
+    assert kept.skills[0].level == "strong"
+    assert kept.skills[0].skill_id == 75
+    again = PlayerProfile.model_validate(kept.model_dump())
+    assert again.skill_names() == ["Python"]
+    assert again.skills[0].level == "strong"
+    assert again.skills[0].skill_id == 75
+    assert again.experience == "three years"
+    with pytest.raises(ValidationError):
+        PlayerProfile(
+            skills=["Python"],
+            domain="web APIs",
+            experience="   ",
+            goal="learn Go",
+        )

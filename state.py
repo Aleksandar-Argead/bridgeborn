@@ -125,7 +125,7 @@ class SessionStore:
             self._remember(roster, persisted=True)
             return roster
         session = self._stored(older, Session, "Saved session could not be read.")
-        name = session.profile.skills[0]
+        name = session.profile.skill_names()[0]
         roster = Roster(
             characters=[Character(id="saved", name=name, session=session)],
             active_id="saved",

@@ -95,7 +95,12 @@ class CharacterScreen:
             self.host.refresh()
             return
         message = await save_character(
-            self.host, draft.name, draft.skills, draft.domain, draft.goal
+            self.host,
+            draft.name,
+            draft.skills,
+            draft.domain,
+            draft.experience,
+            draft.goal,
         )
         if message:
             draft.error = message

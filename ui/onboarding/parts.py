@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 import flet as ft
 from pydantic import ValidationError
 
-from models import PlayerProfile, parse_skill_list
+from models import KnownSkill, PlayerProfile
 from ui.host import Host
 from ui.theme import (
     CONTAINER,
@@ -164,9 +164,8 @@ def chip_row(chips: list[ft.Control], *, caption: str | None = None) -> ft.Contr
     return ft.Column(spacing=8, controls=controls)
 
 
-def zone_preview(skills: str, goal: str) -> ft.Control:
-    parsed = parse_skill_list(skills)
-    origin = parsed[0] if parsed else "your current stack"
+def zone_preview(skills: list[KnownSkill], goal: str) -> ft.Control:
+    origin = skills[0].name if skills else "your current stack"
     target = goal.strip() or "your goal"
     return ft.Container(
         padding=12,
@@ -261,18 +260,36 @@ def remember(setter: Callable[[str], None]) -> Callable[[ft.Event[ft.TextField]]
 
 
 async def save_character(
-    host: Host, name_raw: str, skills_raw: str, domain: str, goal: str
+    host: Host,
+    name_raw: str,
+    skills: list[KnownSkill],
+    domain: str,
+    experience: str,
+    goal: str,
 ) -> str | None:
     draft = host.draft
     draft.name = name_raw.strip()
-    draft.skills = skills_raw
+    draft.skills = list(skills)
     draft.domain = domain.strip()
+    draft.experience = experience.strip()
     draft.goal = goal.strip()
-    skills = parse_skill_list(draft.skills)
-    if not skills or not draft.domain or not draft.goal or not draft.name:
-        return "Name the character, then enter a skill, a domain, and a goal."
+    if (
+        not draft.skills
+        or not draft.domain
+        or not draft.experience
+        or not draft.goal
+        or not draft.name
+    ):
+        return (
+            "Name the character, then enter a skill, experience, a domain, and a goal."
+        )
     try:
-        profile = PlayerProfile(skills=skills, domain=draft.domain, goal=draft.goal)
+        profile = PlayerProfile(
+            skills=draft.skills,
+            domain=draft.domain,
+            experience=draft.experience,
+            goal=draft.goal,
+        )
     except ValidationError:
         return "That profile is missing something. Check the fields."
     host.roster.add(draft.name, profile)

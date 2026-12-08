@@ -80,6 +80,39 @@ def test_legacy_session_becomes_the_first_character() -> None:
     assert loaded.characters[0].session.profile.goal == "learn Flet"
     assert STORAGE_KEY in preferences.values
 
+
+def test_an_old_profile_without_experience_still_loads() -> None:
+    preferences = MemoryPreferences()
+    preferences.values[CHARACTERS_KEY] = json.dumps(
+        {
+            "version": 1,
+            "active_id": "ada",
+            "characters": [
+                {
+                    "id": "ada",
+                    "name": "Ada",
+                    "profile": {
+                        "skills": ["Python", "Flet"],
+                        "domain": "web APIs",
+                        "goal": "learn Go",
+                    },
+                }
+            ],
+        }
+    )
+    store = SessionStore(preferences)  # type: ignore[arg-type]
+
+    loaded = asyncio.run(store.load())
+
+    profile = loaded.characters[0].session.profile
+    assert loaded.characters[0].name == "Ada"
+    assert profile.skill_names() == ["Python", "Flet"]
+    assert profile.experience == "Not recorded"
+    assert profile.skills[0].skill_id == 75
+    assert profile.skills[0].level == "working"
+    assert profile.skills[1].skill_id is None
+    assert profile.skills[1].level == "working"
+
     asyncio.run(store.save(loaded))
     assert STORAGE_KEY not in preferences.values
     assert CHARACTERS_KEY in preferences.values

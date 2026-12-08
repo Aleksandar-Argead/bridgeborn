@@ -5,10 +5,13 @@ and a new level every 100 XP. A zone can be entered only when the player's
 level sits inside that zone's range.
 """
 
+import json
 import re
 import secrets
 import textwrap
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -297,10 +300,162 @@ class World(Model):
         return self
 
 
+SkillLevel = Literal["learning", "working", "strong"]
+SKILL_LEVELS: tuple[SkillLevel, ...] = ("learning", "working", "strong")
+
+
+def next_skill_level(level: SkillLevel) -> SkillLevel:
+    """learning, then working, then strong, then learning again."""
+
+    index = SKILL_LEVELS.index(level)
+    return SKILL_LEVELS[(index + 1) % len(SKILL_LEVELS)]
+
+
+@dataclass(frozen=True)
+class GraphSkill:
+    """One node in skills.json. A parent is a category, not a prerequisite."""
+
+    id: int
+    name: str
+    parent_id: int | None
+
+
+@lru_cache(maxsize=1)
+def skill_graph() -> tuple[GraphSkill, ...]:
+    """Every skill in skills.json, in file order."""
+
+    text = Path(__file__).with_name("skills.json").read_text(encoding="utf-8")
+    payload = json.loads(text)
+    return tuple(
+        GraphSkill(id=item["id"], name=item["name"], parent_id=item["parent_id"])
+        for item in payload
+    )
+
+
+@lru_cache(maxsize=1)
+def _skills_by_name() -> dict[str, GraphSkill]:
+    return {skill.name.casefold(): skill for skill in skill_graph()}
+
+
+def _find_skill(name: str) -> GraphSkill | None:
+    return _skills_by_name().get(name.strip().casefold())
+
+
+@lru_cache(maxsize=1)
+def skill_groups() -> tuple[tuple[str, tuple[GraphSkill, ...]], ...]:
+    """Skills grouped under each root category.
+
+    A parent is a category, not a prerequisite. The parent is still a skill
+    the player can know, so it is listed first in its group. Roots with no
+    children share the last group.
+    """
+
+    children: dict[int, list[GraphSkill]] = {}
+    roots: list[GraphSkill] = []
+    for skill in skill_graph():
+        if skill.parent_id is None:
+            roots.append(skill)
+        else:
+            children.setdefault(skill.parent_id, []).append(skill)
+
+    def walk(skill: GraphSkill) -> list[GraphSkill]:
+        found = [skill]
+        for child in children.get(skill.id, []):
+            found.extend(walk(child))
+        return found
+
+    groups: list[tuple[str, tuple[GraphSkill, ...]]] = []
+    loose: list[GraphSkill] = []
+    for root in roots:
+        if root.id in children:
+            groups.append((root.name, tuple(walk(root))))
+        else:
+            loose.append(root)
+    if loose:
+        groups.append(("Other skills", tuple(loose)))
+    return tuple(groups)
+
+
+class KnownSkill(Model):
+    """One skill the player already has, and how solid it is.
+
+    skill_id is the skills.json id when the name matches, ignoring case.
+    A name that is not in the graph stays custom, with skill_id left unset.
+    """
+
+    name: str = Field(min_length=1)
+    skill_id: int | None = None
+    level: SkillLevel = "working"
+
+    @model_validator(mode="before")
+    @classmethod
+    def bind_graph_id(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return data
+        name = data.get("name")
+        if not isinstance(name, str):
+            return data
+        cleaned = name.strip()
+        found = _find_skill(cleaned)
+        bound = dict(data)
+        bound["name"] = cleaned
+        bound["skill_id"] = None if found is None else found.id
+        return bound
+
+    def cycled(self) -> Self:
+        """The same skill at the next level."""
+
+        return self.model_copy(update={"level": next_skill_level(self.level)})
+
+
 class PlayerProfile(Model):
-    skills: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+    """The brief a world is forged from.
+
+    skills used to be a list of strings. Those saves still open: each name is
+    matched to the graph at level working, and a missing experience becomes
+    "Not recorded".
+    """
+
+    skills: list[KnownSkill] = Field(min_length=1)
     domain: str = Field(min_length=1)
+    experience: str = Field(min_length=1)
     goal: str = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_legacy_profile(cls, data: object) -> object:
+        """Turn a list of skill names into KnownSkill, and fill experience."""
+
+        if not isinstance(data, dict):
+            return data
+        updated = dict(data)
+        skills = updated.get("skills")
+        if (
+            isinstance(skills, list)
+            and skills
+            and all(isinstance(item, str) for item in skills)
+        ):
+            updated["skills"] = [
+                {"name": item.strip(), "level": "working"}
+                for item in skills
+                if item.strip()
+            ]
+        if "experience" not in updated or updated.get("experience") is None:
+            updated["experience"] = "Not recorded"
+        return updated
+
+    @field_validator("experience")
+    @classmethod
+    def experience_is_written(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("experience is required")
+        return cleaned
+
+    def skill_names(self) -> list[str]:
+        """Names in the order the player listed them. The forge uses these."""
+
+        return [skill.name for skill in self.skills]
 
 
 class Progress(Model):

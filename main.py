@@ -96,7 +96,7 @@ class Bridgeborn:
             return
         character = self.roster.active()
         if character is None:
-            added = self.roster.add(value.profile.skills[0], value.profile)
+            added = self.roster.add(value.profile.skill_names()[0], value.profile)
             added.session = value
             return
         character.session = value

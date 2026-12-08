@@ -1,6 +1,6 @@
 # Work log
 
-Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D25.
+Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D26.
 
 ## About your build
 
@@ -38,3 +38,4 @@ Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log 
 - [D22](D22.md). A lesson can carry a code block
 - [D23](D23.md). A debug button regenerates one layer
 - [D24](D24.md). The lesson card fills the screen and scrolls
+- [D25](D25.md). A skill keeps a level, and the profile keeps experience

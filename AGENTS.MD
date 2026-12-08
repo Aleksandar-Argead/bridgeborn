@@ -3,7 +3,7 @@
 ## Project Overview
 
 Bridgeborn is a mobile-first RPG-style learning game for developers.  
-Players enter their current skills, domain, and goal. The app generates zones and questlines that teach the target stack/domain through Warcraft-style text dialogs and miniboss mini-games.
+Players enter skills they already know, each with a level, plus experience, a domain, and a goal. A goal can be a role, a project, or a new stack. The app generates zones and questlines that teach the target stack/domain through Warcraft-style text dialogs and miniboss mini-games.
 
 **Stack**: Python + Flet (web, iOS, and Android, mobile-first)  
 **LLM**: Grok (structured output, called from the client)  
@@ -108,7 +108,7 @@ The generator must return a fully structured `World` that respects:
 
 A user can:
 
-1. Enter skills + domain + goal
+1. Enter leveled skills, experience, a domain, and a goal
 2. See zones with level ranges
 3. Enter an allowed zone
 4. Play through a questline (teaching dialogs)

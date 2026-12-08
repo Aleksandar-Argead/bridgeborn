@@ -59,6 +59,9 @@ def test_concepts_are_parsed_without_leaking_the_key(
     text = body["text"]
     assert isinstance(text, dict)
     assert text["format"]["strict"] is True
+    assert body["input"] == (
+        "Current skills: Python.\nDomain: web APIs.\nGoal: learn Go."
+    )
 
 
 def test_a_bad_first_answer_is_retried_once(monkeypatch: pytest.MonkeyPatch) -> None:

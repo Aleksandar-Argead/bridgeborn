@@ -47,6 +47,12 @@ class DomainScreen:
                 self.host.draft.domain,
                 remember(self._set_domain),
             ),
+            answer_field(
+                "Experience",
+                "Three years shipping APIs",
+                self.host.draft.experience,
+                remember(self._set_experience),
+            ),
         ]
         bottom: list[ft.Control] = [
             step_error(self.host.draft.error),
@@ -74,6 +80,9 @@ class DomainScreen:
     def _set_domain(self, value: str) -> None:
         self.host.draft.domain = value
 
+    def _set_experience(self, value: str) -> None:
+        self.host.draft.experience = value
+
     def _choose(self, value: str) -> Callable[[], Awaitable[None]]:
         async def choose() -> None:
             self.host.draft.domain = value
@@ -88,6 +97,10 @@ class DomainScreen:
     async def _next(self) -> None:
         if not self.host.draft.domain.strip():
             self.host.draft.error = "Name the domain you know."
+            self.host.refresh()
+            return
+        if not self.host.draft.experience.strip():
+            self.host.draft.error = "Add your experience."
             self.host.refresh()
             return
         self.host.draft.error = None

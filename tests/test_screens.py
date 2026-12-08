@@ -1,7 +1,17 @@
+import asyncio
+
 import flet as ft
 
 from generator import GenerationError
-from models import DialogBlock, PlayerProfile, Questline, Roster, Session, TeachingDialog
+from models import (
+    DialogBlock,
+    KnownSkill,
+    PlayerProfile,
+    Questline,
+    Roster,
+    Session,
+    TeachingDialog,
+)
 from tests.test_models import _session
 from ui.dialog import DialogScreen
 from ui.forge import ForgeScreen
@@ -21,7 +31,7 @@ class _Host:
         self.roster = Roster()
         self.session = session
         if session is not None:
-            character = self.roster.add(session.profile.skills[0], session.profile)
+            character = self.roster.add(session.profile.skill_names()[0], session.profile)
             character.session = session
         self.draft = OnboardingDraft()
         self.toasts: list[str] = []
@@ -188,12 +198,72 @@ def test_character_settings_lists_the_open_profile() -> None:
     assert "HERO PROFILE" in texts
     assert "Character Settings" in texts
     assert "TypeScript" in texts
+    assert "TypeScript · working" in texts
+    assert "Not recorded" in texts
+    assert "Experience" in texts
     assert "frontend web" in texts
     assert "learn React" in texts
     assert "Save Changes" in texts
     assert "Switch Character" in texts
     assert "Hero" in texts
     assert [field.value for field in fields] == ["TypeScript"]
+
+
+def test_origin_cycles_a_graph_skill_and_keeps_a_custom_one() -> None:
+    host = _Host()
+    screen = StackScreen(host)
+    asyncio.run(screen.add_named("Python"))
+    asyncio.run(screen.add_named("Flet"))
+    asyncio.run(screen._cycle("Python")())
+    texts = _texts(screen.build())
+    assert host.draft.skills[0].skill_id == 75
+    assert host.draft.skills[0].level == "strong"
+    assert host.draft.skills[1].skill_id is None
+    assert host.draft.skills[1].level == "working"
+    assert "Python · strong" in texts
+    assert "Flet · working" in texts
+    assert "+ Python" in texts
+    assert "+ FastAPI" in texts
+
+
+def test_realm_will_not_continue_without_experience() -> None:
+    host = _Host()
+    labels = [field.label for field in _controls(DomainScreen(host).build(), ft.TextField)]
+    assert "Experience" in labels
+    host.draft.domain = "Fintech"
+    screen = DomainScreen(host)
+    asyncio.run(screen._next())
+    assert host.draft.error == "Add your experience."
+    host.draft.experience = "Three years"
+    asyncio.run(screen._next())
+    assert host.draft.error is None
+
+
+def test_destiny_says_the_goal_can_be_a_role_a_project_or_a_stack() -> None:
+    texts = _texts(GoalScreen(_Host()).build())
+    assert "It can be a role, a project, or a new stack." in texts
+
+
+def test_hero_shows_each_skill_level_and_experience_as_text() -> None:
+    session = _session()
+    session.profile = PlayerProfile(
+        skills=[
+            KnownSkill(name="Python", level="strong"),
+            KnownSkill(name="Flet", level="learning"),
+        ],
+        domain="web APIs",
+        experience="three years",
+        goal="a project: billing",
+    )
+    built = StartScreen(_Host(session)).build()  # type: ignore[arg-type]
+    texts = _texts(built)
+    fields = _controls(built, ft.TextField)
+    assert "Python · strong" in texts
+    assert "Flet · learning" in texts
+    assert "three years" in texts
+    assert "web APIs" in texts
+    assert "a project: billing" in texts
+    assert [field.value for field in fields] == ["Python"]
 
 
 def test_screens_build_without_a_page() -> None:
