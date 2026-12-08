@@ -10,6 +10,7 @@ from models import (
     MultipleChoiceGame,
     PlayerProfile,
     ProgressionError,
+    Character,
     Questline,
     Session,
     TeachingDialog,
@@ -18,6 +19,7 @@ from models import (
     npc_visit,
     parse_skill_list,
     people_in,
+    portrait_url,
     quest_log,
     quest_step,
 )
@@ -297,6 +299,20 @@ def test_encounters_offer_one_open_quest_per_person() -> None:
         ("quest-state", "replay"),
     ]
     assert [item.person for item in after] == ["Ada", "Bea", "Cal"]
+
+
+def test_portrait_comes_from_the_name_url() -> None:
+    session = _session()
+    character = Character.model_validate(
+        {
+            "id": "ada",
+            "name": "Ada",
+            "session": session.model_dump(),
+            "avatar": "data:image/png;base64,aaaa",
+        }
+    )
+    assert character.portrait() == portrait_url("Ada")
+    assert "avatar" not in character.model_dump()
 
 
 def test_stored_level_follows_xp() -> None:

@@ -688,12 +688,20 @@ class Character(Model):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     session: Session
-    avatar: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_stored_avatar(cls, data: object) -> object:
+        """Older saves embedded a portrait. The image now comes from its URL."""
+
+        if isinstance(data, dict) and "avatar" in data:
+            return {key: value for key, value in data.items() if key != "avatar"}
+        return data
 
     def portrait(self) -> str:
-        """The saved DiceBear portrait, or its URL if it was not fetched yet."""
+        """DiceBear portrait for this name. It is not stored with the character."""
 
-        return self.avatar or portrait_url(self.name)
+        return portrait_url(self.name)
 
 
 def portrait_url(name: str) -> str:
@@ -727,9 +735,7 @@ class Roster(Model):
                 return character
         raise KeyError(character_id)
 
-    def add(
-        self, name: str, profile: PlayerProfile, avatar: str | None = None
-    ) -> Character:
+    def add(self, name: str, profile: PlayerProfile) -> Character:
         """Open a new character. Their world starts empty."""
         taken = {character.id for character in self.characters}
         character_id = secrets.token_hex(4)
@@ -739,7 +745,6 @@ class Roster(Model):
             id=character_id,
             name=name.strip(),
             session=Session(profile=profile),
-            avatar=avatar,
         )
         self.characters.append(character)
         self.active_id = character.id

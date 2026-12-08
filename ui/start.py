@@ -1,8 +1,9 @@
 """Character settings. The Hero tab.
 
-Name, portrait, skills, domain, and goal belong to the open character. Saving
-updates that profile and leaves the world alone. Switching characters leaves
-this screen for the roster.
+Name, skills, domain, and goal belong to the open character. The portrait is
+loaded from a DiceBear URL, not stored on the character. Saving updates the
+profile and leaves the world alone. Switching characters leaves this screen
+for the roster.
 """
 
 import flet as ft
@@ -108,8 +109,6 @@ class StartScreen:
             return "That character is no longer on this device."
         character.name = name
         self.host.session.profile = profile
-        if self.picked:
-            character.avatar = self.picked
         if not await self.host.save_session():
             return "This device did not save the character."
         self.load_error = None
