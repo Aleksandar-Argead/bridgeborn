@@ -3,8 +3,8 @@
 The key is read from the environment, or from a local `.env`, at call time. It
 is never written into the session, the request body, or an error string.
 
-Forging names the world: four concepts, then four zones and quest titles.
-Writing a quest is a separate call. Quests a level 1 player can enter are
+Forging carries the four chosen skills, then asks for four zones and quest
+titles. Writing a quest is a separate call. Quests a level 1 player can enter are
 written as soon as the world exists, and level 2 quests start once four are
 cleared. Anything past that is written when the player opens it. A step is
 reported only when its query is about to run. A failed call raises
@@ -91,9 +91,13 @@ ZONE_CASTS: tuple[tuple[str, ...], ...] = (
 
 
 def forge_step_label(profile: PlayerProfile, index: int) -> str:
-    skill = profile.skill_names()[0]
+    names = [gap.name for gap in profile.gaps]
+    if len(names) == ZONE_COUNT:
+        first = f"Carry the four skills: {', '.join(names)}"
+    else:
+        first = "Carry the four chosen skills"
     labels = (
-        f"Name four concepts from {skill} toward {profile.goal}",
+        first,
         "Name four zones and the quests in each",
         "Seat the prewritten cast and map the world",
     )
@@ -125,15 +129,27 @@ class WorldOutline(Model):
     zones: list[ZoneStub] = Field(min_length=ZONE_COUNT, max_length=ZONE_COUNT)
 
 
-def map_outline(outline: WorldOutline) -> World:
-    """Turn named zones and quests into a world whose quests are not written yet."""
+def map_outline(outline: WorldOutline, concepts: list[str] | None = None) -> World:
+    """Turn named zones and quests into a world whose quests are not written yet.
 
+    `concepts` are the chosen skills, in zone order. The model names the place.
+    It does not get to rename or drop the skill. An outline mapped without
+    concepts, such as a world saved before the road, leaves the skill blank.
+    """
+
+    if concepts is None:
+        skills = [""] * len(outline.zones)
+    elif len(concepts) != ZONE_COUNT:
+        raise GenerationError("Four concepts are required before the zones are named.")
+    else:
+        skills = concepts
     return World(
         title=outline.title,
         zones=[
             Zone(
                 id=zone.id,
                 name=zone.name,
+                skill=skill,
                 description=zone.description,
                 min_level=zone.min_level,
                 max_level=zone.max_level,
@@ -148,7 +164,9 @@ def map_outline(outline: WorldOutline) -> World:
                     for quest in zone.questlines
                 ],
             )
-            for zone, cast in zip(outline.zones, ZONE_CASTS, strict=True)
+            for zone, cast, skill in zip(
+                outline.zones, ZONE_CASTS, skills, strict=True
+            )
         ],
     )
 
@@ -192,12 +210,6 @@ def _api_key() -> str:
             "The key stays out of the app and out of the repo."
         )
     return key
-
-
-class ConceptList(Model):
-    """Four concept names, one per zone, in teaching order."""
-
-    concepts: list[str] = Field(min_length=ZONE_COUNT, max_length=ZONE_COUNT)
 
 
 class WrittenChoice(Model):
@@ -254,29 +266,17 @@ class WrittenQuest(Model):
 
 
 async def generate_concepts(profile: PlayerProfile) -> list[str]:
-    """Four concept names, one per zone, from the stack toward the goal."""
-    log.info(
-        "naming concepts from %s toward %s",
-        ", ".join(profile.skill_names()),
-        profile.goal,
-    )
-    result = await _complete(
-        ConceptList,
-        "concepts",
-        (
-            "Name the four concepts this player should learn, in order, as they "
-            "move from their current stack toward the goal. One concept per zone. "
-            "Each name is a short skill or idea, not a place name and not a person. "
-            "Use the domain only as the setting for examples."
-        ),
-        (
-            f"Current skills: {', '.join(profile.skill_names())}.\n"
-            f"Domain: {profile.domain}.\n"
-            f"Goal: {profile.goal}."
-        ),
-    )
-    concepts = [concept.strip() for concept in result.concepts]
-    log.info("named concepts: %s", ", ".join(concepts))
+    """The four skills chosen on the Lack, in that order.
+
+    This does not call the model. Any other count is a GenerationError.
+    """
+
+    concepts = [gap.name for gap in profile.gaps]
+    if len(concepts) != ZONE_COUNT:
+        raise GenerationError(
+            "Exactly four chosen skills are required before a world is forged."
+        )
+    log.info("carrying skills: %s", ", ".join(concepts))
     return concepts
 
 
@@ -294,12 +294,14 @@ async def generate_outline(profile: PlayerProfile, concepts: list[str]) -> World
         "world_outline",
         (
             "Name a world of exactly four zones, one per concept, in the same order. "
-            "Each zone gets a short fantasy place name, a one-sentence description, "
-            "and one to three quests. A quest is a title, a one-sentence summary of "
-            "what it teaches, and the people the player will talk to. Do not write "
-            "dialogs. Ids are short unique slugs. Level bands rise across the four "
-            "zones and do not overlap: 1-2, 2-3, 3-4, 4-5 is a fine pattern. "
-            "speakers must be copied from that zone's allowed list. Do not invent people."
+            "Those concepts are the player's chosen skills. Do not rename a skill, "
+            "drop one, or change their order. Name only a short fantasy place, a "
+            "one-sentence description, and one to three quests. A quest is a title, "
+            "a one-sentence summary of what it teaches, and the people the player "
+            "will talk to. Do not write dialogs. Ids are short unique slugs. Level "
+            "bands rise across the four zones and do not overlap: 1-2, 2-3, 3-4, 4-5 "
+            "is a fine pattern. speakers must be copied from that zone's allowed "
+            "list. Do not invent people."
         ),
         (
             f"World for someone who knows {', '.join(profile.skill_names())} "
@@ -749,7 +751,7 @@ async def forge_world(
         outline = await generate_outline(profile, concepts)
         await on_step(2)
         log.info("forge step 3: %s", forge_step_label(profile, 2))
-        world = map_outline(outline)
+        world = map_outline(outline, concepts)
     except GenerationError as exc:
         log.error("forge stopped: %s", exc)
         raise

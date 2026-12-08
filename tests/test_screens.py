@@ -13,6 +13,8 @@ from models import (
     Session,
     SkillGap,
     TeachingDialog,
+    World,
+    Zone,
 )
 from tests.test_models import _session
 from ui.dialog import DialogScreen
@@ -198,6 +200,144 @@ def test_world_map_offers_entry_only_inside_the_level_band() -> None:
     assert "0 / 100 XP" in texts
     assert texts.count("Enter Zone") == 1
     assert "Requires Lv 5" in texts
+
+
+def test_zone_card_shows_the_skill_and_an_old_place_alone() -> None:
+    session = _session()
+    assert session.world is not None
+    session.world.zones[0].skill = "Hooks"
+    session.world.zones[0].name = "Ashledger"
+    session.world.zones.append(
+        Zone(
+            id="zone-plain",
+            name="Old Fen",
+            description="A place with no skill stored.",
+            min_level=1,
+            max_level=4,
+            questlines=[
+                Questline(
+                    id="quest-plain",
+                    title="Later",
+                    summary="Not written.",
+                    speakers=["Ada"],
+                )
+            ],
+        )
+    )
+    texts = _texts(
+        build_world(
+            session,
+            None,
+            None,
+            False,
+            _noop,
+            _open_zone,
+            _noop,
+            _noop,
+        )
+    )
+    assert "Hooks" in texts
+    assert "Ashledger" in texts
+    assert texts.count("Old Fen") == 1
+
+
+def test_forge_screen_carries_the_chosen_skills() -> None:
+    session = _session()
+    session.profile.gaps = [
+        SkillGap(name=name) for name in ("Hooks", "State", "Effects", "Routing")
+    ]
+    texts = _texts(ForgeScreen(_Host(session)).build())  # type: ignore[arg-type]
+    assert "Carry the four skills: Hooks, State, Effects, Routing" in texts
+    assert not any("concept" in text.casefold() for text in texts)
+    assert "Name four zones and the quests in each" in texts
+    assert "Seat the prewritten cast and map the world" in texts
+
+
+def test_quest_log_names_the_next_unfinished_zone() -> None:
+    zones = [
+        Zone(
+            id=f"zone-{index}",
+            name=place,
+            skill=skill,
+            description="A place on the road.",
+            min_level=1,
+            max_level=9,
+            questlines=[
+                Questline(
+                    id=f"quest-{index}",
+                    title=f"Lesson {index}",
+                    summary="One idea.",
+                    speakers=["Mira"],
+                )
+            ],
+        )
+        for index, (skill, place) in enumerate(
+            [
+                ("Hooks", "Ashledger"),
+                ("", "Old Fen"),
+                ("Effects", "Cinder"),
+                ("Routing", "Last Gate"),
+            ]
+        )
+    ]
+    session = Session(
+        profile=PlayerProfile(skills=["Python"], domain="web", goal="learn React"),
+        world=World(title="The road", zones=zones),
+    )
+    host: Host = _Host(session)  # type: ignore[assignment]
+    texts = _texts(QuestsScreen(host).build())
+    assert "Next: Hooks" in texts
+    assert "Lesson 0" in texts
+    assert "Lesson 1" not in texts
+    assert "Pick up from Mira in Ashledger." in texts
+    assert "Continue" not in texts
+    assert "Review" not in texts
+
+    session.progress.completed_questline_ids.append("quest-0")
+    texts = _texts(QuestsScreen(host).build())
+    assert "Next: Old Fen" in texts
+    assert "Review" in texts
+    assert "Pick up from Mira in Old Fen." in texts
+    assert "Continue" not in texts
+    headings = [
+        text
+        for text in texts
+        if text in {"Hooks", "Ashledger", "Old Fen", "Effects", "Cinder"}
+    ]
+    assert headings == ["Hooks", "Ashledger", "Old Fen"]
+
+    session.accept_quest("quest-1")
+    texts = _texts(QuestsScreen(host).build())
+    assert "Continue" in texts
+    assert "Pick up from Mira in Old Fen." not in texts
+
+    session.progress.completed_questline_ids = [f"quest-{index}" for index in range(4)]
+    texts = _texts(QuestsScreen(host).build())
+    assert "The road is finished." in texts
+    assert not any(text.startswith("Next:") for text in texts)
+    places = [
+        text
+        for text in texts
+        if text
+        in {
+            "Hooks",
+            "Ashledger",
+            "Old Fen",
+            "Effects",
+            "Cinder",
+            "Routing",
+            "Last Gate",
+        }
+    ]
+    assert places == [
+        "Hooks",
+        "Ashledger",
+        "Old Fen",
+        "Effects",
+        "Cinder",
+        "Routing",
+        "Last Gate",
+    ]
 
 
 def test_character_settings_lists_the_open_profile() -> None:

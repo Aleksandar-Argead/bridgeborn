@@ -24,6 +24,7 @@ from models import (
     people_in,
     portrait_url,
     fallback_gaps,
+    next_road_step,
     quest_log,
     quest_step,
 )
@@ -504,6 +505,45 @@ def test_quest_log_tracks_beats_xp_and_a_shut_zone() -> None:
     assert cleared.earned_xp == DIALOG_XP * 2 + MINIBOSS_XP
     assert cleared.remaining_xp == 0
     assert quest_log(session)[1].closed is None
+
+
+def test_an_old_zone_loads_with_no_skill() -> None:
+    raw = _world().model_dump()
+    del raw["zones"][0]["skill"]
+    assert World.model_validate(raw).zones[0].skill == ""
+    raw["zones"][0]["skill"] = None
+    assert World.model_validate(raw).zones[0].skill == ""
+    raw["zones"][0]["skill"] = "  Hooks  "
+    assert World.model_validate(raw).zones[0].skill == "Hooks"
+
+
+def test_next_road_step_uses_the_skill_then_the_place() -> None:
+    session = _session()
+    world = session.world
+    assert world is not None
+    world.zones[0].skill = "Hooks"
+    world.zones.append(
+        Zone(
+            id="zone-effects",
+            name="Effects",
+            description="Work after render.",
+            min_level=1,
+            max_level=4,
+            questlines=[
+                Questline(
+                    id="quest-effect",
+                    title="useEffect",
+                    summary="Run after render.",
+                    speakers=["Bea"],
+                )
+            ],
+        )
+    )
+    assert next_road_step(world, session.progress) == "Next: Hooks"
+    session.progress.completed_questline_ids.append(world.zones[0].questlines[0].id)
+    assert next_road_step(world, session.progress) == "Next: Effects"
+    session.progress.completed_questline_ids.append("quest-effect")
+    assert next_road_step(world, session.progress) == "The road is finished."
 
 
 def test_legacy_skills_match_the_graph_and_fill_experience() -> None:

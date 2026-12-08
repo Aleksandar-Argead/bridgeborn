@@ -123,7 +123,7 @@ async def run_regenerate(host: Host, scope: Scope, on_status: Status) -> str | N
 
 async def _world(host: Host, session: Session, on_status: Status) -> None:
     labels = (
-        "Naming concepts…",
+        "Carrying the four skills…",
         "Naming zones and quests…",
         "Mapping the world…",
     )
@@ -138,11 +138,11 @@ async def _world(host: Host, session: Session, on_status: Status) -> None:
 
 async def _zones(host: Host, session: Session, on_status: Status) -> None:
     current = _world_of(session)
-    await on_status("Naming concepts…")
+    await on_status("Carrying the four skills…")
     concepts = await generate_concepts(session.profile)
     await on_status("Naming zones and quests…")
     outline = await generate_outline(session.profile, concepts)
-    fresh = map_outline(outline)
+    fresh = map_outline(outline, concepts)
     fresh.title = current.title
     await _swap_world(host, session, fresh)
     host.toast("Zones replaced.")

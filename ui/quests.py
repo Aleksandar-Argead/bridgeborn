@@ -1,5 +1,8 @@
 """The quest log: quests this character has picked up, plus ones still on offer.
 
+The header names the next zone on the road. A zone is done when every one of
+its quests is cleared. Rows stay grouped by zone, in that order.
+
 A picked-up quest is in progress or cleared, and can be continued or reviewed.
 A quest you can still take is shown at half opacity. It does not open the zone.
 It only says who offers it, and where. Quests in a shut zone stay off this list.
@@ -7,7 +10,16 @@ It only says who offers it, and where. Quests in a shut zone stay off this list.
 
 import flet as ft
 
-from models import XP_PER_LEVEL, NpcStep, QuestRecord, Session, quest_log, quest_step
+from models import (
+    XP_PER_LEVEL,
+    NpcStep,
+    QuestRecord,
+    Session,
+    Zone,
+    next_road_step,
+    quest_log,
+    quest_step,
+)
 from ui.host import Host
 from ui.theme import (
     CONTAINER,
@@ -71,7 +83,7 @@ class QuestsScreen:
         records = _shown(quest_log(session))
         cleared = sum(record.status == "cleared" for record in records)
         earned = sum(record.earned_xp for record in records)
-        sections = self._sections(records)
+        sections = self._sections(session, records)
         return ft.Column(
             expand=True,
             spacing=0,
@@ -168,6 +180,14 @@ class QuestsScreen:
                             level,
                         ],
                     ),
+                    ft.Text(
+                        next_road_step(session.world, session.progress)
+                        if session.world is not None
+                        else "",
+                        size=14,
+                        weight=ft.FontWeight.W_600,
+                        color=ON_SURFACE,
+                    ),
                     self._xp(session),
                 ],
             ),
@@ -230,14 +250,19 @@ class QuestsScreen:
             ],
         )
 
-    def _sections(self, records: list[QuestRecord]) -> list[ft.Control]:
-        sections: list[ft.Control] = []
-        zone_id = ""
+    def _sections(self, session: Session, records: list[QuestRecord]) -> list[ft.Control]:
+        by_zone: dict[str, list[QuestRecord]] = {}
         for record in records:
-            if record.zone_id != zone_id:
-                zone_id = record.zone_id
-                sections.append(self._zone_heading(record))
-            sections.append(self._card(record))
+            by_zone.setdefault(record.zone_id, []).append(record)
+        sections: list[ft.Control] = []
+        world = session.world
+        zones = world.zones if world is not None else []
+        for zone in zones:
+            rows = by_zone.get(zone.id, [])
+            if not rows:
+                continue
+            sections.append(self._zone_heading(zone, rows[0].closed))
+            sections.extend(self._card(record) for record in rows)
         if not sections:
             sections.append(
                 ft.Text(
@@ -248,19 +273,21 @@ class QuestsScreen:
             )
         return sections
 
-    def _zone_heading(self, record: QuestRecord) -> ft.Control:
+    def _zone_heading(self, zone: Zone, closed: str | None) -> ft.Control:
         lines: list[ft.Control] = [
             ft.Text(
-                record.zone_name,
+                zone.skill or zone.name,
                 size=12,
                 weight=ft.FontWeight.W_600,
                 color=PRIMARY,
             )
         ]
-        if record.closed:
+        if zone.skill:
             lines.append(
-                ft.Text(record.closed, size=12, color=ON_SURFACE_VARIANT)
+                ft.Text(zone.name, size=12, color=ON_SURFACE_VARIANT)
             )
+        if closed:
+            lines.append(ft.Text(closed, size=12, color=ON_SURFACE_VARIANT))
         return ft.Column(spacing=2, controls=lines)
 
     def _card(self, record: QuestRecord) -> ft.Control:

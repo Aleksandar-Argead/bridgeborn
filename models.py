@@ -264,11 +264,31 @@ def quest_giver(quest: Questline) -> str | None:
 class Zone(Model):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
+    skill: str = ""
     description: str = Field(min_length=1)
     min_level: int = Field(ge=1)
     max_level: int = Field(ge=1)
     questlines: list[Questline] = Field(min_length=1)
     people: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def fill_missing_skill(cls, data: object) -> object:
+        """A world saved before the road has no skill. Leave it unlabeled."""
+
+        if not isinstance(data, dict) or "skill" not in data:
+            return data
+        skill = data.get("skill")
+        if isinstance(skill, str) and skill.strip():
+            cleaned = skill.strip()
+            if cleaned == skill:
+                return data
+            updated = dict(data)
+            updated["skill"] = cleaned
+            return updated
+        updated = dict(data)
+        updated["skill"] = ""
+        return updated
 
     @model_validator(mode="after")
     def level_range_is_ordered(self) -> Self:
@@ -278,6 +298,13 @@ class Zone(Model):
 
     def allows(self, level: int) -> bool:
         return self.min_level <= level <= self.max_level
+
+
+def zone_cleared(zone: Zone, completed_ids: list[str]) -> bool:
+    """True when every quest in this zone is cleared."""
+
+    done = set(completed_ids)
+    return all(quest.id in done for quest in zone.questlines)
 
 
 class World(Model):
@@ -887,11 +914,7 @@ class Session(Model):
                 continue
             if index > 0:
                 previous = world.zones[index - 1]
-                unfinished = any(
-                    quest.id not in self.progress.completed_questline_ids
-                    for quest in previous.questlines
-                )
-                if unfinished:
+                if not zone_cleared(previous, self.progress.completed_questline_ids):
                     return f"Finish {previous.name} to open {zone.name}."
             if not zone.allows(self.progress.level):
                 return f"{zone.name} is outside your level."
@@ -1057,6 +1080,25 @@ class Session(Model):
                 ):
                     return questline
         raise KeyError(miniboss_id)
+
+
+def road_name(zone: Zone) -> str:
+    """The skill this zone teaches, or the place when that was not stored."""
+
+    return zone.skill or zone.name
+
+
+def next_road_step(world: World, progress: Progress) -> str:
+    """The first zone that is not done, or that the road is finished.
+
+    A zone is done when every one of its quests is cleared. The name is the
+    skill, and the place only when the zone was saved with no skill.
+    """
+
+    for zone in world.zones:
+        if not zone_cleared(zone, progress.completed_questline_ids):
+            return f"Next: {road_name(zone)}"
+    return "The road is finished."
 
 
 def quest_log(session: Session) -> list[QuestRecord]:

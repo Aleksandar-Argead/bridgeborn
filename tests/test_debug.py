@@ -216,6 +216,12 @@ def test_regenerate_zones_keeps_the_title(monkeypatch) -> None:
         "Place 2",
         "Place 3",
     ]
+    assert [zone.skill for zone in session.world.zones] == [
+        "hooks",
+        "state",
+        "effects",
+        "routing",
+    ]
     assert session.progress.xp == 140
     assert session.progress.completed_questline_ids == []
     assert host.toasts == ["Zones replaced."]

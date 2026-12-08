@@ -256,15 +256,29 @@ def _zone_card(
                 header_right,
             ],
         ),
-        ft.Text(
-            zone.name,
-            size=20,
-            weight=ft.FontWeight.W_600,
-            color=ON_SURFACE,
-            font_family=DISPLAY,
-        ),
-        _body(zone.description, muted=True, size=14 if open_ok else 12),
     ]
+    if zone.skill:
+        controls.append(
+            ft.Text(
+                zone.skill,
+                size=12,
+                weight=ft.FontWeight.W_600,
+                color=PRIMARY,
+                font_family=DISPLAY,
+            )
+        )
+    controls.extend(
+        [
+            ft.Text(
+                zone.name,
+                size=20,
+                weight=ft.FontWeight.W_600,
+                color=ON_SURFACE,
+                font_family=DISPLAY,
+            ),
+            _body(zone.description, muted=True, size=14 if open_ok else 12),
+        ]
+    )
     if open_ok:
         controls.append(
             _wide_button("Enter Zone", open_zone, emphasized=active, trailing=active)
