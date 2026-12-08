@@ -1,7 +1,7 @@
 """Character select. Each hero keeps a world of their own.
 
 The layout follows the select screen: a header, a list of hero cards, and a
-create action pinned to the bottom. Each card shows the saved portrait.
+create action pinned to the bottom. Each card shows the portrait for that name.
 """
 
 from collections.abc import Awaitable, Callable
