@@ -20,7 +20,7 @@ from ui.onboarding.parts import (
     step_header,
     zone_preview,
 )
-from ui.theme import ON_SURFACE_VARIANT, PRIMARY
+from ui.theme import PRIMARY
 
 
 class CharacterScreen:
@@ -46,12 +46,6 @@ class CharacterScreen:
                 multiline=False,
             ),
             zone_preview(draft.skills, draft.goal),
-            ft.Text(
-                "A portrait is generated from the name and saved with the character.",
-                size=12,
-                color=ON_SURFACE_VARIANT,
-                text_align=ft.TextAlign.CENTER,
-            ),
         ]
         bottom: list[ft.Control] = [
             step_error(draft.error),
@@ -126,4 +120,4 @@ def _portrait_data(name: str) -> str:
     with urllib.request.urlopen(request, timeout=10) as response:
         data = response.read()
     encoded = base64.b64encode(data).decode("ascii")
-    return f"data:image/svg+xml;base64,{encoded}"
+    return f"data:image/png;base64,{encoded}"

@@ -698,7 +698,7 @@ class Character(Model):
 
 def portrait_url(name: str) -> str:
     seed = quote(name.strip() or "hero")
-    return f"https://api.dicebear.com/11.x/lorelei/svg?seed={seed}"
+    return f"https://api.dicebear.com/11.x/lorelei/png?seed={seed}"
 
 
 class Roster(Model):
