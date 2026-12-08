@@ -7,7 +7,15 @@ cards, and the bottom nav. A quest that was only named offers to begin.
 import flet as ft
 
 from generator import GenerationError
-from models import DIALOG_XP, MINIBOSS_XP, XP_PER_LEVEL, Questline, Session, Zone
+from models import (
+    DIALOG_XP,
+    MINIBOSS_XP,
+    XP_PER_LEVEL,
+    Questline,
+    Session,
+    Zone,
+    quest_in_log,
+)
 from ui.host import Host
 from ui.theme import (
     CONTAINER,
@@ -100,6 +108,10 @@ class QuestlineScreen:
         _, questline = found
         if index < 0 or index >= len(questline.dialogs):
             return
+        progress = self.host.session.progress  # type: ignore[union-attr]
+        if not quest_in_log(questline, progress):
+            self.host.toast("Accept this quest before reading it.")
+            return
         if index > 0:
             previous = questline.dialogs[index - 1]
             completed = self.host.session.progress.completed_dialog_ids  # type: ignore[union-attr]
@@ -141,12 +153,15 @@ class QuestlineScreen:
 
     def _written(self, session: Session, questline: Questline) -> list[ft.Control]:
         completed = set(session.progress.completed_dialog_ids)
+        held = quest_in_log(questline, session.progress)
         read = 0
         previous_done = True
         lessons: list[ft.Control] = []
         for index, dialog in enumerate(questline.dialogs, start=1):
             done = dialog.id in completed
-            if done:
+            if not held:
+                status = "Locked"
+            elif done:
                 status = "Read"
                 read += 1
             elif previous_done:

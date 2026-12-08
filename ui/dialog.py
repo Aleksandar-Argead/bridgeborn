@@ -2,7 +2,7 @@
 
 import flet as ft
 
-from models import DIALOG_XP, Questline, TeachingDialog
+from models import DIALOG_XP, ProgressionError, Questline, TeachingDialog, quest_in_log
 from ui.host import Host
 from ui.widgets import bind, body, heading, primary_button, screen, text_button
 
@@ -19,7 +19,15 @@ class DialogScreen:
         if found is None:
             return screen(body("That lesson is not in this world."))
         questline, dialog = found
-        already_read = dialog.id in self.host.session.progress.completed_dialog_ids  # type: ignore[union-attr]
+        progress = self.host.session.progress  # type: ignore[union-attr]
+        already_read = dialog.id in progress.completed_dialog_ids
+        if not already_read and not quest_in_log(questline, progress):
+            return screen(
+                body(f"Lesson {self.index + 1} of {len(questline.dialogs)}", muted=True),
+                heading(dialog.npc_name),
+                body("Accept this quest before reading it."),
+                text_button("Back", bind(self._back)),
+            )
         controls: list[ft.Control] = [
             body(f"Lesson {self.index + 1} of {len(questline.dialogs)}", muted=True),
             heading(dialog.npc_name),
@@ -52,6 +60,9 @@ class DialogScreen:
         progress = self.host.session.progress.model_copy(deep=True)
         try:
             gained = self.host.session.complete_dialog(dialog.id)
+        except ProgressionError as exc:
+            self.host.toast(str(exc))
+            return
         except KeyError:
             self.host.toast("That lesson is not in this world.")
             return

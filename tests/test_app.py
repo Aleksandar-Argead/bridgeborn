@@ -235,6 +235,7 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
 
     asyncio.run(app.screen.open_npc("Ada"))
     assert isinstance(app.screen, NpcScreen)
+    asyncio.run(app.screen.accept_quest("quest-state"))
     asyncio.run(app.screen.open_quest("quest-state"))
     assert isinstance(app.screen, QuestlineScreen)
     assert app.page.views[-1].appbar is None
@@ -274,6 +275,7 @@ def test_npc_continue_opens_the_next_lesson() -> None:
     asyncio.run(app.save_session())
     character_id = app.roster.active().id  # type: ignore[union-attr]
     assert app.session is not None
+    app.session.accept_quest("quest-state")
     app.session.complete_dialog("dialog-what")
     asyncio.run(app.save_session())
 
@@ -313,6 +315,7 @@ def test_quest_log_continues_open_work_and_refuses_a_shut_zone() -> None:
             ],
         )
     )
+    app.session.accept_quest("quest-state")
     app.session.complete_dialog("dialog-what")
     asyncio.run(app.save_session())
     character_id = app.roster.active().id  # type: ignore[union-attr]

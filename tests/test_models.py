@@ -167,9 +167,20 @@ def test_blank_familiarity_anchor_is_dropped() -> None:
     assert dialog.familiarity_anchor is None
 
 
+def test_reading_waits_until_the_quest_is_accepted() -> None:
+    session = _session()
+    with pytest.raises(ProgressionError, match="Accept this quest"):
+        session.complete_dialog("dialog-what")
+    assert session.accept_quest("quest-state") is True
+    assert session.accept_quest("quest-state") is False
+    assert quest_log(session)[0].status == "in_progress"
+    assert session.complete_dialog("dialog-what") is True
+
+
 def test_dialog_xp_is_granted_once_and_levels() -> None:
     session = _session()
     session.progress.xp = XP_PER_LEVEL - DIALOG_XP
+    session.accept_quest("quest-state")
     assert session.complete_dialog("dialog-what") is True
     assert session.progress.xp == XP_PER_LEVEL
     assert session.progress.level == 2
@@ -181,6 +192,7 @@ def test_miniboss_waits_for_dialogs() -> None:
     session = _session()
     with pytest.raises(ProgressionError):
         session.complete_miniboss("boss-state")
+    session.accept_quest("quest-state")
     session.complete_dialog("dialog-what")
     session.complete_dialog("dialog-how")
     assert session.complete_miniboss("boss-state") is True
@@ -222,27 +234,24 @@ def test_npc_visit_offers_quests_and_keeps_unread_lessons() -> None:
     assert quest_step(zone.questlines[0], session.progress).index == 0
     assert quest_step(zone.questlines[1], session.progress).kind == "questline"
 
+    session.accept_quest("quest-state")
     session.complete_dialog("dialog-what")
     started = npc_visit(zone, "Ada", session.progress)
     assert started is not None
-    assert started.quests[0].status == "in_progress"
-    assert started.quests[0].beat == 1
-    assert started.quests[0].xp == DIALOG_XP + MINIBOSS_XP
-    assert started.greeting.startswith("You are partway through useState.")
-    assert started.topics[0].prompt == "Ask: useState, lesson 1"
-    assert "State is the memory" in started.topics[0].answer
-    assert "Like a variable" not in started.topics[0].answer
+    assert [offer.title for offer in started.quests] == ["Custom Hooks"]
+    assert started.topics == ()
+    assert [lesson.state for lesson in started.lessons] == ["read", "ready"]
+    assert started.lessons[0].preview == "State is the memory between renders."
+    assert "Like a variable" not in started.lessons[0].preview
     assert quest_step(zone.questlines[0], session.progress).index == 1
 
     session.complete_dialog("dialog-how")
     session.complete_miniboss("boss-state")
     done = npc_visit(zone, "Ada", session.progress)
     assert done is not None
-    assert [offer.title for offer in done.quests] == ["Custom Hooks", "useState"]
-    assert done.quests[1].status == "cleared"
-    assert done.quests[1].xp == 0
-    assert done.topics[1].prompt == "Ask: useState, lesson 2"
-    assert done.topics[1].answer.startswith("Like a variable")
+    assert [offer.title for offer in done.quests] == ["Custom Hooks"]
+    assert [lesson.state for lesson in done.lessons] == ["read", "read"]
+    assert done.topics == ()
     assert quest_step(zone.questlines[0], session.progress).kind == "questline"
     assert session.progress.xp == DIALOG_XP * 2 + MINIBOSS_XP
     assert "quest-state" in session.progress.completed_questline_ids
@@ -281,23 +290,31 @@ def test_encounters_offer_one_open_quest_per_person() -> None:
     assert offers[1].talks == ()
     assert offers[2].talks == ()
 
+    session.accept_quest("quest-state")
     session.complete_dialog("dialog-what")
     underway = session.encounters(zone.id)
     assert underway[0].person == "Ada"
-    assert underway[0].talks[0].status == "in_progress"
-    assert underway[0].talks[0].questline_id == "quest-state"
+    assert [
+        (point.kind, point.questline_id, point.status) for point in underway[0].talks
+    ] == [
+        ("talk", "quest-state", "in_progress"),
+        ("quest", "quest-effect", "quest"),
+    ]
     assert underway[0].talks[0].blurb == "Call the hook at the top of the component."
 
     session.complete_dialog("dialog-how")
     ada = next(item for item in session.encounters(zone.id) if item.person == "Ada")
-    assert ada.talks[0].blurb == "Show what you kept."
+    assert [(point.kind, point.questline_id) for point in ada.talks] == [
+        ("quest", "quest-effect"),
+        ("talk", "quest-state"),
+    ]
 
     session.complete_miniboss("boss-state")
     after = session.encounters(zone.id)
     ada = next(item for item in after if item.person == "Ada")
-    assert [(point.questline_id, point.status) for point in ada.talks] == [
-        ("quest-effect", "quest"),
-        ("quest-state", "replay"),
+    assert [(point.kind, point.questline_id, point.status) for point in ada.talks] == [
+        ("quest", "quest-effect", "quest"),
+        ("talk", "quest-state", "replay"),
     ]
     assert [item.person for item in after] == ["Ada", "Bea", "Cal"]
 
@@ -313,17 +330,19 @@ def test_a_quest_stays_with_its_giver_and_lessons_with_the_speaker() -> None:
     ada = next(item for item in session.encounters(zone.id) if item.person == "Ada")
     bea = next(item for item in session.encounters(zone.id) if item.person == "Bea")
     assert [(point.kind, point.label) for point in ada.talks] == [("quest", "useState")]
-    assert [(point.kind, point.label, point.status) for point in bea.talks] == [
-        ("talk", "Talk", "quest")
-    ]
+    assert bea.talks == ()
 
     before = npc_visit(zone, "Bea", session.progress)
     assert before is not None
     assert before.quests == ()
-    assert before.lessons[0].state == "locked"
-    assert before.lessons[0].index == 1
-    assert "further along" in before.greeting
+    assert before.lessons == ()
+    assert "nothing to teach" in before.greeting
 
+    session.accept_quest("quest-state")
+    accepted = npc_visit(zone, "Bea", session.progress)
+    assert accepted is not None
+    assert accepted.lessons[0].state == "locked"
+    assert accepted.lessons[0].index == 1
     session.complete_dialog("dialog-what")
     bea = next(item for item in session.encounters(zone.id) if item.person == "Bea")
     assert bea.talks[0].status == "in_progress"
@@ -335,8 +354,8 @@ def test_a_quest_stays_with_its_giver_and_lessons_with_the_speaker() -> None:
     assert ready.topics == ()
     giver = npc_visit(zone, "Ada", session.progress)
     assert giver is not None
-    assert [offer.questline_id for offer in giver.quests] == ["quest-state"]
-    assert giver.lessons == ()
+    assert giver.quests == ()
+    assert [lesson.state for lesson in giver.lessons] == ["read"]
 
     session.complete_dialog("dialog-how")
     done = npc_visit(zone, "Bea", session.progress)
@@ -351,7 +370,10 @@ def test_a_quest_stays_with_its_giver_and_lessons_with_the_speaker() -> None:
     assert bea.talks[0].status == "replay"
     still = npc_visit(zone, "Ada", session.progress)
     assert still is not None
-    assert [offer.questline_id for offer in still.quests] == ["quest-state"]
+    assert still.quests == ()
+    assert still.lessons[0].state == "ready"
+    ada = next(item for item in session.encounters(zone.id) if item.person == "Ada")
+    assert [point.kind for point in ada.talks] == ["talk"]
 
 
 def test_portrait_comes_from_the_name_url() -> None:
@@ -406,6 +428,7 @@ def test_quest_log_tracks_beats_xp_and_a_shut_zone() -> None:
             ],
         )
     )
+    session.accept_quest("quest-state")
     session.complete_dialog("dialog-what")
 
     log = quest_log(session)

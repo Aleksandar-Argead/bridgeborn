@@ -233,6 +233,7 @@ class PlayerProfile(Model):
 class Progress(Model):
     level: int = Field(default=1, ge=1)
     xp: int = Field(default=0, ge=0)
+    accepted_questline_ids: list[str] = Field(default_factory=list)
     completed_dialog_ids: list[str] = Field(default_factory=list)
     completed_questline_ids: list[str] = Field(default_factory=list)
     completed_miniboss_ids: list[str] = Field(default_factory=list)
@@ -333,8 +334,9 @@ def people_in(zone: Zone) -> list[str]:
 def npc_visit(zone: Zone, name: str, progress: Progress) -> NpcVisit | None:
     """What this person can offer. None when they are not in the zone.
 
-    A quest is listed only for the person who gives it. Someone who only
-    speaks in its lessons gets those lessons, not the quest.
+    A quest is listed only for the person who gives it, and only until the
+    player accepts it. Someone who speaks in its lessons gets those lessons,
+    not the quest. Once a quest is accepted, the giver does too.
     """
 
     if name not in people_in(zone):
@@ -342,7 +344,7 @@ def npc_visit(zone: Zone, name: str, progress: Progress) -> NpcVisit | None:
     offers = [
         _quest_offer(quest, progress)
         for quest in zone.questlines
-        if quest_giver(quest) == name
+        if quest_giver(quest) == name and not _quest_taken(quest, progress)
     ]
     offers.sort(key=lambda offer: _STATUS_ORDER[offer.status])
     lessons = _lessons(zone, name, progress)
@@ -397,6 +399,8 @@ def _quest_offer(quest: Questline, progress: Progress) -> NpcQuestOffer:
 def _quest_status(quest: Questline, progress: Progress) -> NpcQuestStatus:
     if quest.id in progress.completed_questline_ids:
         return "cleared"
+    if quest.id in progress.accepted_questline_ids:
+        return "in_progress"
     if not quest.written():
         return "named"
     started = any(
@@ -409,6 +413,26 @@ def _quest_status(quest: Questline, progress: Progress) -> NpcQuestStatus:
     if started or boss_done:
         return "in_progress"
     return "available"
+
+
+def _quest_taken(quest: Questline, progress: Progress) -> bool:
+    """True once this quest is the player's, not only an offer.
+
+    Accepting it from the giver puts it on the log. A lesson already read, or
+    a quest already cleared, counts too, so an older save is not locked out.
+    Until then the giver still offers it, and nobody can read its lessons.
+    """
+
+    return _quest_status(quest, progress) in {"in_progress", "cleared"}
+
+
+def quest_in_log(quest: Questline, progress: Progress) -> bool:
+    """True when reading this quest is allowed.
+
+    The log also lists quests still on offer. Those are not the player's yet.
+    """
+
+    return _quest_taken(quest, progress)
 
 
 def _beats(quest: Questline, progress: Progress) -> tuple[int, int]:
@@ -482,12 +506,15 @@ def _greeting(
 
 
 def _lessons(zone: Zone, name: str, progress: Progress) -> list[NpcLesson]:
-    """Lessons this person speaks in quests given by someone else."""
+    """Lessons this person speaks in a quest the player has already accepted.
+
+    Nothing here is readable until that quest is on the log.
+    """
 
     read = set(progress.completed_dialog_ids)
     lessons: list[NpcLesson] = []
     for quest in zone.questlines:
-        if quest_giver(quest) == name:
+        if not _quest_taken(quest, progress):
             continue
         for index, dialog in enumerate(quest.dialogs):
             if dialog.npc_name != name:
@@ -514,7 +541,7 @@ def _topics(zone: Zone, name: str, progress: Progress) -> list[NpcTopic]:
     topics: list[NpcTopic] = []
     completed = set(progress.completed_dialog_ids)
     for quest in zone.questlines:
-        if quest_giver(quest) != name:
+        if quest_giver(quest) != name or _quest_taken(quest, progress):
             continue
         theirs = [dialog for dialog in quest.dialogs if dialog.npc_name == name]
         for dialog in theirs:
@@ -590,11 +617,12 @@ class Session(Model):
     def encounters(self, zone_id: str) -> list[Encounter]:
         """Everyone in this zone, whether or not a quest names them.
 
-        The quest itself is only on the person who gives it, including one
-        already cleared: quests can be played again. Anyone else who speaks a
-        lesson gets a talk point for that lesson, not a second copy of the
-        quest. People the cast lists and no quest uses are still here, with
-        nothing to talk about. Someone already in a lesson is listed first.
+        The quest itself is only on the person who gives it, and only until
+        the player accepts it. A cleared or accepted quest leaves their card.
+        Talk points for its lessons appear only after it is on the log,
+        including for the giver. People the cast lists and no quest uses are
+        still here, with nothing to talk about. Someone already in a lesson
+        is listed first.
         """
 
         zone = self.find_zone(zone_id)
@@ -615,28 +643,29 @@ class Session(Model):
             for person in questline.voices():
                 ensure(person)
             ensure(giver)
-            status, blurb = _offer(questline, read, cleared)
-            talks[giver].append(
-                (
-                    (_OFFER_RANK[status], 0, quest_index),
-                    TalkPoint(
-                        questline_id=questline.id,
-                        label=questline.title,
-                        status=status,
-                        blurb=blurb,
-                        kind="quest",
-                    ),
+            taken = _quest_taken(questline, self.progress)
+            if not taken:
+                status, blurb = _offer(questline, read, cleared)
+                talks[giver].append(
+                    (
+                        (_OFFER_RANK[status], 0, quest_index),
+                        TalkPoint(
+                            questline_id=questline.id,
+                            label=questline.title,
+                            status=status,
+                            blurb=blurb,
+                            kind="quest",
+                        ),
+                    )
                 )
-            )
-            for person in questline.voices():
-                if person == giver:
-                    continue
-                talked = _lesson_talk(questline, person, read, cleared)
-                if talked is None:
-                    continue
-                talks[person].append(
-                    ((_OFFER_RANK[talked.status], 1, quest_index), talked)
-                )
+            if taken:
+                for person in questline.voices():
+                    talked = _lesson_talk(questline, person, read, cleared)
+                    if talked is None:
+                        continue
+                    talks[person].append(
+                        ((_OFFER_RANK[talked.status], 1, quest_index), talked)
+                    )
         ranked: list[tuple[tuple[int, int], Encounter]] = []
         for index, name in enumerate(order):
             ordered = tuple(
@@ -663,9 +692,21 @@ class Session(Model):
                     return zone, questline
         raise KeyError(questline_id)
 
+    def accept_quest(self, questline_id: str) -> bool:
+        """Put this quest on the log. Return True only the first time."""
+
+        _, quest = self.find_questline(questline_id)
+        if _quest_taken(quest, self.progress):
+            return False
+        self.progress.accepted_questline_ids.append(quest.id)
+        return True
+
     def complete_dialog(self, dialog_id: str) -> bool:
         """Mark a dialog read. Return True only the first time it grants XP."""
         self._dialog(dialog_id)
+        quest = self._questline_for_dialog(dialog_id)
+        if not _quest_taken(quest, self.progress):
+            raise ProgressionError("Accept this quest before reading it.")
         if dialog_id in self.progress.completed_dialog_ids:
             return False
         self.progress.completed_dialog_ids.append(dialog_id)
@@ -707,6 +748,14 @@ class Session(Model):
                 for dialog in questline.dialogs:
                     if dialog.id == dialog_id:
                         return dialog
+        raise KeyError(dialog_id)
+
+    def _questline_for_dialog(self, dialog_id: str) -> Questline:
+        for zone in self._require_world().zones:
+            for questline in zone.questlines:
+                for dialog in questline.dialogs:
+                    if dialog.id == dialog_id:
+                        return questline
         raise KeyError(dialog_id)
 
     def _questline_for_miniboss(self, miniboss_id: str) -> Questline:

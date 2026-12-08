@@ -209,6 +209,7 @@ def test_screens_build_without_a_page() -> None:
         is not None
     )  # type: ignore[union-attr]
     played: Host = _Host(session)  # type: ignore[assignment]
+    session.accept_quest("quest-state")
     session.complete_dialog("dialog-what")
     npc = NpcScreen(played, session.world.zones[0].id, "Ada")  # type: ignore[union-attr]
     npc.open_topics.add("dialog-what")
@@ -227,6 +228,11 @@ def test_quest_info_matches_the_zone_chrome() -> None:
     zone = session.world.zones[0]
     quest = zone.questlines[0]
     host: Host = _Host(session)  # type: ignore[assignment]
+    locked = _texts(QuestlineScreen(host, zone.id, quest.id).build())
+    assert "Talk" not in locked
+    assert "Ready" not in locked
+    assert locked.count("Locked") >= 2
+    session.accept_quest(quest.id)
     texts = _texts(QuestlineScreen(host, zone.id, quest.id).build())
     assert "useState" in texts
     assert "Hold a value across renders." in texts
@@ -296,16 +302,25 @@ def test_zone_card_shows_the_quest_only_for_its_giver() -> None:
 
     texts = _texts(ZoneScreen(host, zone.id).build())
     assert texts.count("useState") == 1
-    assert "Talk" in texts
+    assert "Talk" not in texts
+    assert "Accept Quest" in _texts(NpcScreen(host, zone.id, "Ada").build())
 
     bea = _texts(NpcScreen(host, zone.id, "Bea").build())
     assert "View Quest" not in bea
     assert "Continue Quest" not in bea
     assert "Talk" not in bea
-    assert "Locked" in bea
+    assert "Locked" not in bea
 
+    session.accept_quest("quest-state")
     session.complete_dialog("dialog-what")
     ready = _texts(NpcScreen(host, zone.id, "Bea").build())
     assert "Talk" in ready
     assert "Call the hook at the top of the component." in ready
     assert "View Quest" not in ready
+
+    zone_after = _texts(ZoneScreen(host, zone.id).build())
+    assert "useState" not in zone_after
+    ada = _texts(NpcScreen(host, zone.id, "Ada").build())
+    assert "View Quest" not in ada
+    assert "Continue Quest" not in ada
+    assert "Review" in ada

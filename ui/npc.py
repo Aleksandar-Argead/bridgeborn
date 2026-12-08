@@ -18,6 +18,7 @@ from models import (
     Zone,
     npc_visit,
     quest_giver,
+    quest_in_log,
     quest_step,
 )
 from ui.host import Host
@@ -78,12 +79,32 @@ class NpcScreen:
             return
         await self.host.go(self.host.play(f"/zone/{self.zone_id}/{questline_id}"))
 
+    async def accept_quest(self, questline_id: str) -> None:
+        found = self._owns(questline_id)
+        session = self.host.session
+        if not found or session is None:
+            return
+        progress = session.progress.model_copy(deep=True)
+        try:
+            session.accept_quest(questline_id)
+        except KeyError:
+            self.host.toast("That questline is not in this world.")
+            return
+        if not await self.host.save_session():
+            session.progress = progress
+            self.host.refresh()
+            return
+        self.host.refresh()
+
     async def open_lesson(self, questline_id: str, index: int) -> None:
         found = self._speaks(questline_id, index)
         if not found:
             return
         _, quest = found
         progress = self.host.session.progress  # type: ignore[union-attr]
+        if not quest_in_log(quest, progress):
+            self.host.toast("Accept this quest before reading it.")
+            return
         previous = quest.dialogs[index - 1].id if index > 0 else None
         if previous is not None and previous not in progress.completed_dialog_ids:
             self.host.toast("Read the previous lesson first.")
@@ -263,12 +284,12 @@ class NpcScreen:
             go = self._continue(offer.questline_id)
         elif offer.status == "available":
             label = "Available Quest"
-            action = "View Quest"
-            go = self._open(offer.questline_id)
+            action = "Accept Quest"
+            go = self._accept(offer.questline_id)
         elif offer.status == "named":
             label = "Available Quest"
-            action = "View Quest"
-            go = self._open(offer.questline_id)
+            action = "Accept Quest"
+            go = self._accept(offer.questline_id)
         else:
             label = "Cleared"
             action = "Review"
@@ -453,6 +474,12 @@ class NpcScreen:
             self.host.refresh()
 
         return toggle
+
+    def _accept(self, questline_id: str):
+        async def accept_quest() -> None:
+            await self.accept_quest(questline_id)
+
+        return accept_quest
 
     def _open(self, questline_id: str):
         async def open_quest() -> None:
