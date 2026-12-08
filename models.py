@@ -78,8 +78,10 @@ class Miniboss(Model):
 class Questline(Model):
     """A named quest. Dialogs and the miniboss are absent until it is written.
 
-    A forge call only names the quest. Writing it is a later call, made when the
-    player opens it, so quests they never play are never sent to a model.
+    A forge call only names the quest. Lessons for a level 1 zone are written
+    as soon as the world exists, and level 2 lessons start once four quests are
+    cleared. Later quests are written when the player opens them, so a quest
+    they never reach is never sent to a model.
     """
 
     id: str = Field(min_length=1)

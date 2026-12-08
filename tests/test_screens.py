@@ -1,5 +1,6 @@
 import flet as ft
 
+from generator import GenerationError
 from models import PlayerProfile, Questline, Roster, Session
 from tests.test_models import _session
 from ui.dialog import DialogScreen
@@ -24,6 +25,8 @@ class _Host:
             character.session = session
         self.draft = OnboardingDraft()
         self.toasts: list[str] = []
+        self.writing: set[str] = set()
+        self.write_error: str | None = None
 
     def play(self, suffix: str) -> str:
         character = self.roster.active()
@@ -56,6 +59,18 @@ class _Host:
 
     async def save_session(self) -> bool:
         return True
+
+    def quest_is_writing(self, questline_id: str) -> bool:
+        return questline_id in self.writing
+
+    def quest_write_error(self, questline_id: str) -> str | None:
+        return self.write_error
+
+    async def ensure_quest(self, questline_id: str) -> Questline:
+        raise GenerationError("This test host does not write quests.")
+
+    def consider_preload(self) -> None:
+        return None
 
     def confirm_delete(self, character_id: str) -> None:
         return None
@@ -239,10 +254,30 @@ def test_unnamed_quest_info_offers_to_write_it() -> None:
         summary="Run after render.",
         speakers=["Ada"],
     )
-    host: Host = _Host(session)  # type: ignore[assignment]
-    texts = _texts(QuestlineScreen(host, zone.id, "quest-later").build())
+    host = _Host(session)
+    host.write_error = "Grok did not answer."
+    texts = _texts(QuestlineScreen(host, zone.id, "quest-later").build())  # type: ignore[arg-type]
     assert "useEffect" in texts
     assert "Run after render." in texts
+    assert "Grok did not answer." in texts
     assert "Begin" in texts
     assert "Write this quest" not in texts
+    assert "Lessons" not in texts
+
+
+def test_a_quest_being_written_says_preparing() -> None:
+    session = _session()
+    assert session.world is not None
+    zone = session.world.zones[0]
+    zone.questlines[0] = Questline(
+        id="quest-later",
+        title="useEffect",
+        summary="Run after render.",
+        speakers=["Ada"],
+    )
+    host = _Host(session)
+    host.writing.add("quest-later")
+    texts = _texts(QuestlineScreen(host, zone.id, "quest-later").build())  # type: ignore[arg-type]
+    assert "Preparing…" in texts
+    assert "Begin" not in texts
     assert "Lessons" not in texts

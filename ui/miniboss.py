@@ -91,16 +91,19 @@ class MinibossScreen:
         miniboss = self._miniboss()
         if miniboss is None or self.host.session is None:
             return False
-        snapshot = self.host.session.model_copy(deep=True)
+        # Progress only. A quest written in the background lives on this same
+        # session, and putting the whole session back would drop it.
+        progress = self.host.session.progress.model_copy(deep=True)
         try:
             gained = self.host.session.complete_miniboss(miniboss.id)
         except KeyError:
             self.host.toast("That miniboss is not in this world.")
             return False
         if not await self.host.save_session():
-            self.host.session = snapshot
+            self.host.session.progress = progress
             self.host.refresh()
             return False
+        self.host.consider_preload()
         if gained:
             self.host.toast(f"+{MINIBOSS_XP} XP")
         return True

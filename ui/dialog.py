@@ -47,14 +47,16 @@ class DialogScreen:
             await self._back()
             return
         _, dialog = found
-        snapshot = self.host.session.model_copy(deep=True)
+        # Progress only. A quest written in the background lives on this same
+        # session, and putting the whole session back would drop it.
+        progress = self.host.session.progress.model_copy(deep=True)
         try:
             gained = self.host.session.complete_dialog(dialog.id)
         except KeyError:
             self.host.toast("That lesson is not in this world.")
             return
         if not await self.host.save_session():
-            self.host.session = snapshot
+            self.host.session.progress = progress
             self.host.refresh()
             return
         if gained:

@@ -4,7 +4,9 @@ The key is read from the environment, or from a local `.env`, at call time. It
 is never written into the session, the request body, or an error string.
 
 Forging names the world: four concepts, then four zones and quest titles.
-Writing a quest is a separate call, made when that quest is opened. A step is
+Writing a quest is a separate call. Quests a level 1 player can enter are
+written as soon as the world exists, and level 2 quests start once four are
+cleared. Anything past that is written when the player opens it. A step is
 reported only when its query is about to run. A failed call raises
 `GenerationError` and does not invent a stand-in world.
 

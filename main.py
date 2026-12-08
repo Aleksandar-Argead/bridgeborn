@@ -13,6 +13,7 @@ Profile, world, and progress stay in shared preferences under the key
 Android it is the app's own preferences.
 """
 
+import asyncio
 import logging
 import os
 from urllib.parse import quote, unquote
@@ -20,7 +21,9 @@ from urllib.parse import quote, unquote
 import flet as ft
 from flet.utils.platform_utils import is_embedded
 
-from models import Roster, Session, npc_visit
+from generator import GenerationError
+from models import Questline, Roster, Session, npc_visit
+from preload import QuestPreload
 from state import SessionReadError, SessionStore, SessionWriteError
 from ui.characters import CharactersScreen
 from ui.dialog import DialogScreen
@@ -75,6 +78,8 @@ class Bridgeborn:
         self.frame = ft.Container()
         self._frames: list[ft.Container] = []
         self._roster_ready = False
+        self._save_lock = asyncio.Lock()
+        self.preload = QuestPreload(self)
 
     @property
     def session(self) -> Session | None:
@@ -148,6 +153,10 @@ class Bridgeborn:
         self.page.show_dialog(ft.SnackBar(content=message))
 
     async def save_session(self) -> bool:
+        async with self._save_lock:
+            return await self._persist()
+
+    async def _persist(self) -> bool:
         if self.load_error:
             self.toast("The last save could not be read, so nothing was overwritten.")
             return False
@@ -158,6 +167,63 @@ class Bridgeborn:
             return False
         self._sync_chrome()
         return True
+
+    def consider_preload(self) -> None:
+        character = self.roster.active()
+        if character is None or character.session.world is None:
+            return
+        self.preload.consider(character.id, character.session)
+
+    def quest_is_writing(self, questline_id: str) -> bool:
+        character = self.roster.active()
+        if character is None:
+            return False
+        return self.preload.writing(character.id, questline_id)
+
+    def quest_write_error(self, questline_id: str) -> str | None:
+        character = self.roster.active()
+        if character is None:
+            return None
+        return self.preload.error(character.id, questline_id)
+
+    async def ensure_quest(self, questline_id: str) -> Questline:
+        character = self.roster.active()
+        if character is None:
+            raise GenerationError("That character is not on this device.")
+        return await self.preload.ensure(character.id, questline_id)
+
+    async def commit_quest(
+        self, character_id: str, written: Questline, previous: Questline
+    ) -> None:
+        """Save one written quest. A refused save puts the named quest back."""
+
+        async with self._save_lock:
+            try:
+                session = self.roster.find(character_id).session
+            except KeyError as exc:
+                raise GenerationError(
+                    "That character is not on this device."
+                ) from exc
+            try:
+                _, current = session.find_questline(written.id)
+            except KeyError as exc:
+                raise GenerationError("That quest is not in this world.") from exc
+            if current.written():
+                return
+            session.replace_questline(written)
+            if not await self._persist():
+                session.replace_questline(previous)
+                raise GenerationError(
+                    "The quest came back, but this device did not save it."
+                )
+
+    def refresh_quest(self, character_id: str, quest_id: str) -> None:
+        if self.roster.active_id != character_id:
+            return
+        screen = self.screen
+        if not isinstance(screen, QuestlineScreen) or screen.questline_id != quest_id:
+            return
+        self.refresh()
 
     def confirm_delete(self, character_id: str) -> None:
         try:
@@ -224,6 +290,7 @@ class Bridgeborn:
         self.screen = stack[-1][1]
         self._sync_chrome()
         self.page.update()
+        self.consider_preload()
 
     async def view_pop(self, event: ft.ViewPopEvent) -> None:
         view = getattr(event, "view", None)

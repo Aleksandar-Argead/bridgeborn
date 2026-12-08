@@ -11,7 +11,7 @@ from typing import Protocol
 
 import flet as ft
 
-from models import Roster, Session
+from models import Questline, Roster, Session
 
 
 @dataclass
@@ -72,6 +72,21 @@ class Host(Protocol):
 
         Return False when the store refuses.
         """
+
+    def quest_is_writing(self, questline_id: str) -> bool:
+        """Whether this quest's lessons are being written right now."""
+
+    def quest_write_error(self, questline_id: str) -> str | None:
+        """Why the last write of this quest failed, or None."""
+
+    async def ensure_quest(self, questline_id: str) -> Questline:
+        """Write this quest if it has no lessons yet.
+
+        Join a preload that is already running instead of starting a second call.
+        """
+
+    def consider_preload(self) -> None:
+        """Start any quest writes this character should have in flight."""
 
     def confirm_delete(self, character_id: str) -> None:
         """Ask before deleting one character. The others stay."""

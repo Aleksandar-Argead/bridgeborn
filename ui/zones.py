@@ -69,6 +69,8 @@ class ZonesScreen:
             if not await self.host.save_session():
                 session.world = None
                 self.error = "The world came back, but this device did not save it."
+            else:
+                self.host.consider_preload()
         finally:
             self.generating = False
             self.status = None

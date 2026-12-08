@@ -6,7 +6,7 @@ cards, and the bottom nav. A quest that was only named offers to begin.
 
 import flet as ft
 
-from generator import GenerationError, generate_quest
+from generator import GenerationError
 from models import DIALOG_XP, MINIBOSS_XP, XP_PER_LEVEL, Questline, Session, Zone
 from ui.host import Host
 from ui.theme import (
@@ -77,19 +77,17 @@ class QuestlineScreen:
         session = self.host.session
         if found is None or session is None or self.writing:
             return
-        zone, questline = found
+        _, questline = found
+        if questline.written():
+            self.host.refresh()
+            return
         self.writing = True
         self.error = None
         self.host.refresh()
         try:
-            written = await generate_quest(session.profile, zone, questline)
+            await self.host.ensure_quest(questline.id)
         except GenerationError as exc:
             self.error = str(exc)
-        else:
-            session.replace_questline(written)
-            if not await self.host.save_session():
-                session.replace_questline(questline)
-                self.error = "The quest came back, but this device did not save it."
         finally:
             self.writing = False
         self.host.refresh()
@@ -191,13 +189,13 @@ class QuestlineScreen:
         controls: list[ft.Control] = [
             ft.Text(questline.summary, size=14, color=ON_SURFACE_VARIANT),
         ]
-        if self.error:
-            controls.append(
-                ft.Text(self.error, size=14, color=ERROR, selectable=True)
-            )
-        label = "Preparing…" if self.writing else "Begin"
+        error = self.error or self.host.quest_write_error(questline.id)
+        if error:
+            controls.append(ft.Text(error, size=14, color=ERROR, selectable=True))
+        busy = self.writing or self.host.quest_is_writing(questline.id)
+        label = "Preparing…" if busy else "Begin"
         controls.append(
-            self._action(label, bind(self.write), emphasized=True, disabled=self.writing)
+            self._action(label, bind(self.write), emphasized=True, disabled=busy)
         )
         return controls
 
