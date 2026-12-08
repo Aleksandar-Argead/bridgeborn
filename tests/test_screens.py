@@ -111,6 +111,20 @@ def _controls(control: object, kind: type) -> list[object]:
     return found
 
 
+def _lesson_column(control: ft.Control) -> ft.Column:
+    """The scrolling column that holds the lesson text."""
+
+    columns = [
+        column
+        for column in _controls(control, ft.Column)
+        if isinstance(column, ft.Column)
+        and "Call the hook at the top of the component." in _texts(column)
+        and column.scroll == ft.ScrollMode.AUTO
+    ]
+    assert len(columns) == 1
+    return columns[0]
+
+
 async def _noop() -> None:
     return None
 
@@ -357,17 +371,27 @@ def test_lesson_finishes_by_reading() -> None:
     assert "Ada" in texts
     assert "Call the hook at the top of the component." in texts
     assert "Like a variable that must be declared up front." in texts
-    assert "You will receive" in texts
-    assert "+10 XP" in texts
+    assert "You will receive" not in texts
+    assert "You received" not in texts
+    assert "+10 XP" not in texts
     assert "useState" in texts
     assert "0 / 100 XP" in texts
+    lesson = _lesson_column(reading)
+    assert lesson.scroll == ft.ScrollMode.AUTO
+    assert lesson.expand
+    card = next(
+        box
+        for box in _controls(reading, ft.Container)
+        if getattr(box, "content", None) is lesson
+    )
+    assert card.expand
     assert "Worlds" not in texts
     assert _controls(reading, ft.IconButton) == []
 
     session.complete_dialog("dialog-how")
     again = _texts(screen.build())
     assert "Finish Reading" in again
-    assert "You received" in again
+    assert "You received" not in again
     assert "You will receive" not in again
     assert "Back without saving" not in again
 
@@ -409,4 +433,11 @@ def test_a_lesson_draws_code_apart_from_the_sentence() -> None:
     ]
     assert len(code) == 1
     assert code[0].font_family == MONO
+    assert code[0].no_wrap is True
     assert prose[0].font_family != MONO
+    sample = next(
+        row
+        for row in _controls(reading, ft.Row)
+        if code[0] in (getattr(row, "controls", None) or [])
+    )
+    assert sample.scroll == ft.ScrollMode.AUTO

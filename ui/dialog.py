@@ -1,7 +1,8 @@
 """One teaching dialog.
 
 The page uses the same chrome as the quest: a level header, a gold-framed
-reading, and one action pinned at the bottom. Finish Reading saves the lesson
+reading that fills the screen, and one action pinned at the bottom. The
+reading scrolls when the lesson is long. Finish Reading saves the lesson
 and leaves. There is no way to step back and drop the read.
 """
 
@@ -64,7 +65,7 @@ class DialogScreen:
             session,
             zone,
             questline,
-            [self._reading(questline, dialog, already_read=already_read)],
+            [self._reading(questline, dialog)],
             self._bar("Finish Reading", bind(self.finish), emphasized=True),
         )
 
@@ -136,20 +137,13 @@ class DialogScreen:
                 ft.Container(
                     expand=True,
                     padding=ft.Padding.symmetric(horizontal=16, vertical=24),
-                    content=ft.Column(
-                        expand=True,
-                        scroll=ft.ScrollMode.AUTO,
-                        spacing=16,
-                        controls=body,
-                    ),
+                    content=ft.Column(expand=True, spacing=16, controls=body),
                 ),
                 bar,
             ],
         )
 
-    def _reading(
-        self, questline: Questline, dialog: TeachingDialog, *, already_read: bool
-    ) -> ft.Control:
+    def _reading(self, questline: Questline, dialog: TeachingDialog) -> ft.Control:
         lines: list[ft.Control] = [
             ft.Text(
                 f"Lesson {self.index + 1} of {len(questline.dialogs)}",
@@ -170,13 +164,19 @@ class DialogScreen:
                 )
             )
         lines.extend(lesson_block(block) for block in dialog.paragraphs)
-        lines.append(self._reward(already_read))
         return ft.Container(
+            expand=True,
             padding=16,
             border_radius=16,
             bgcolor=CONTAINER_LOW,
             border=ft.Border.all(1, PRIMARY),
-            content=ft.Column(spacing=12, controls=lines),
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+            content=ft.Column(
+                expand=True,
+                scroll=ft.ScrollMode.AUTO,
+                spacing=12,
+                controls=lines,
+            ),
         )
 
     def _speaker(self, name: str) -> ft.Control:
@@ -199,20 +199,6 @@ class DialogScreen:
                     ),
                 ),
                 ft.Text(name, size=16, weight=ft.FontWeight.W_600, color=ON_SURFACE),
-            ],
-        )
-
-    def _reward(self, already_read: bool) -> ft.Control:
-        if already_read:
-            label, amount, color = "You received", f"{DIALOG_XP} XP", ON_SURFACE_VARIANT
-        else:
-            label, amount, color = "You will receive", f"+{DIALOG_XP} XP", SECONDARY
-        return ft.Column(
-            spacing=4,
-            controls=[
-                ft.Container(height=1, bgcolor=OUTLINE_VARIANT),
-                ft.Text(label, size=11, weight=ft.FontWeight.W_600, color=PRIMARY),
-                ft.Text(amount, size=14, weight=ft.FontWeight.W_600, color=color),
             ],
         )
 

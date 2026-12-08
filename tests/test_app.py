@@ -245,6 +245,9 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
 
     asyncio.run(app.screen.open_dialog(0))
     assert isinstance(app.screen, DialogScreen)
+    lesson = app.page.views[-1]
+    assert lesson.appbar is None
+    assert lesson.scroll is None
     asyncio.run(app.screen.finish())
     assert isinstance(app.screen, QuestlineScreen)
     asyncio.run(app.screen.open_dialog(1))

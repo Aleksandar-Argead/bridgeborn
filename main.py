@@ -511,7 +511,7 @@ class Bridgeborn:
             route in {"/", "/characters"}
             or route.startswith("/onboarding")
             or mapped
-            or isinstance(screen, NpcScreen)
+            or isinstance(screen, (NpcScreen, DialogScreen))
         )
         frame = ft.Container(content=screen.build(), expand=own_chrome)
         self._frames.append(frame)
