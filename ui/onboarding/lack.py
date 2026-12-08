@@ -1,7 +1,8 @@
 """The Lack. Fourth onboarding screen, before the hero is named.
 
-The road is four skills. One Grok call proposes them on entry. The player
-edits that list, and Next stays closed until four remain.
+One Grok call proposes skills on entry. The player edits that list. Skills
+that share a category share a zone, and another category opens another zone.
+Next stays closed until at least one skill remains.
 """
 
 from collections.abc import Awaitable, Callable, Collection
@@ -10,7 +11,7 @@ import flet as ft
 from pydantic import ValidationError
 
 from generator import GenerationError, propose_gaps
-from models import PlayerProfile, SkillGap, fallback_gaps, skill_groups
+from models import PlayerProfile, SkillGap, fallback_gaps, gap_groups, skill_groups
 from ui.host import Host
 from ui.onboarding.parts import (
     CHARACTER,
@@ -26,9 +27,6 @@ from ui.onboarding.parts import (
 )
 from ui.theme import CONTAINER, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE_VARIANT
 from ui.widgets import notice
-
-ROAD_LENGTH = 4
-
 
 class GapEditor:
     """The road, in walk order.
@@ -56,9 +54,9 @@ class GapEditor:
         self.on_change = on_change
 
     def ready(self) -> bool:
-        """True when the road has exactly four skills."""
+        """True when the road has at least one skill."""
 
-        return len(self.gaps) == ROAD_LENGTH
+        return len(self.gaps) >= 1
 
     def add(self, name: str) -> str | None:
         """Append a graph skill or a typed name. Return an error, or None."""
@@ -132,13 +130,23 @@ class GapEditor:
             self.replacing = index
 
     def build(self) -> ft.Control:
+        groups = gap_groups(self.gaps)
+        zone_word = "zone" if len(groups) == 1 else "zones"
         rows: list[ft.Control] = [
             ft.Text(
-                f"{len(self.gaps)} of {ROAD_LENGTH}",
+                f"{len(self.gaps)} skills · {len(groups)} {zone_word}",
                 size=12,
                 color=ON_SURFACE_VARIANT,
             )
         ]
+        for category, grouped in groups:
+            rows.append(
+                ft.Text(
+                    f"{category}: {', '.join(gap.name for gap in grouped)}",
+                    size=12,
+                    color=ON_SURFACE_VARIANT,
+                )
+            )
         if self.error:
             rows.append(notice(self.error))
         for index, gap in enumerate(self.gaps):
@@ -305,8 +313,8 @@ class LackScreen:
             step_copy(
                 "Step 4 · The Lack",
                 "What are you missing?",
-                "A road is four skills. Add, remove, and reorder them. "
-                "This order is the order of the zones.",
+                "Pick every skill you still need. Skills in the same group share a zone. "
+                "Add, remove, and reorder them. A new group opens another zone.",
             )
         ]
         if self._settled():

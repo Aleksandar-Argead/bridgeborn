@@ -1,18 +1,32 @@
 """Change the road from the quest log.
 
-The Lack editor opens on the saved four gaps. Cleared skills stay locked.
+The Lack editor opens on the saved gaps. Cleared skills stay locked.
 Nothing is written until the player confirms the sheet on this screen.
-Cancel returns to the log. Confirm renames only the zones whose skill
-changed, drops that zone's old quest progress, and leaves XP where it is.
+Cancel returns to the log. A road that is still one skill per zone renames
+only the zones whose skill changed. Any other road keeps a finished zone's
+group, and names or drops zones for groups that appeared or left.
+XP stays where it is.
 """
 
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 import flet as ft
 
-from generator import ZONE_COUNT, GenerationError, rename_zone
-from models import Progress, Session, SkillGap, World, Zone, road_name, zone_cleared
+from generator import GenerationError, cast_for, name_zone, rename_zone
+from models import (
+    Progress,
+    Session,
+    SkillGap,
+    World,
+    Zone,
+    gap_groups,
+    road_name,
+    skill_category,
+    zone_cleared,
+    zone_skills,
+)
 from ui.host import Host
 from ui.onboarding.lack import GapEditor
 from ui.theme import (
@@ -30,16 +44,18 @@ Action = Callable[[], Awaitable[None]]
 
 
 def road_sheet(session: Session, gaps: list[SkillGap]) -> tuple[str, str, str, str]:
-    """The four sentences the player reads before a road change is written."""
+    """The sentences the player reads before a road change is written."""
 
     world = session.world
-    if world is None or len(world.zones) != len(gaps):
+    if world is None or not gaps:
         return (
-            "The road is four skills.",
+            "Choose at least one skill.",
             "No zone is leaving.",
             "The XP you already earned stays.",
             "",
         )
+    if not _one_to_one(world.zones, gaps):
+        return _grouped_sheet(session, gaps)
     completed = session.progress.completed_questline_ids
     staying: list[str] = []
     leaving: list[str] = []
@@ -80,8 +96,10 @@ async def change_road(host: Host, gaps: list[SkillGap]) -> str | None:
     if session is None or session.world is None:
         return "There is no world yet."
     world = session.world
-    if len(world.zones) != ZONE_COUNT or len(gaps) != ZONE_COUNT:
-        return "The road is four skills."
+    if not gaps:
+        return "Choose at least one skill."
+    if not _one_to_one(world.zones, gaps):
+        return await _change_grouped(host, gaps)
     completed = session.progress.completed_questline_ids
     for zone, gap in zip(world.zones, gaps, strict=True):
         if (
@@ -145,10 +163,10 @@ class RoadScreen:
         if session is not None and session.world is not None:
             gaps = [gap.model_copy() for gap in session.profile.gaps]
             locked = [
-                zone.skill
+                name
                 for zone in session.world.zones
-                if zone.skill
-                and zone_cleared(zone, session.progress.completed_questline_ids)
+                if zone_cleared(zone, session.progress.completed_questline_ids)
+                for name in zone_skills(zone)
             ]
         self.editor = GapEditor(gaps, locked, on_change=host.refresh)
 
@@ -179,14 +197,6 @@ class RoadScreen:
                 ),
                 self.editor.build(),
             ]
-            if len(session.world.zones) != ZONE_COUNT:
-                body.append(
-                    ft.Text(
-                        "This road is not four zones.",
-                        size=14,
-                        color=ON_SURFACE_VARIANT,
-                    )
-                )
             primary = "Review the change"
             action = self.review
             enabled = self._can_review() and not self.busy
@@ -245,7 +255,7 @@ class RoadScreen:
         session = self.host.session
         if session is None or session.world is None:
             return False
-        if len(session.world.zones) != ZONE_COUNT or not self.editor.ready():
+        if not self.editor.ready():
             return False
         current = [gap.name.casefold() for gap in session.profile.gaps]
         edited = [gap.name.casefold() for gap in self.editor.gaps]
@@ -306,6 +316,246 @@ class RoadScreen:
             ),
             on_click=bind(action),
         )
+
+
+def _one_to_one(zones: list[Zone], gaps: list[SkillGap]) -> bool:
+    """True when each zone still holds one skill and the list is the same length."""
+
+    return len(zones) == len(gaps) and all(len(zone_skills(zone)) <= 1 for zone in zones)
+
+
+def _same_names(left: list[str], right: list[str]) -> bool:
+    return [name.casefold() for name in left] == [name.casefold() for name in right]
+
+
+def _zone_category(zone: Zone) -> str:
+    names = zone_skills(zone)
+    if not names:
+        return "Other skills"
+    return skill_category(names[0])
+
+
+@dataclass
+class _Step:
+    action: str
+    zone: Zone | None
+    names: list[str]
+
+
+def _pull_zone(pool: list[Zone], category: str, names: list[str]) -> Zone | None:
+    exact: Zone | None = None
+    fuzzy: Zone | None = None
+    for zone in pool:
+        if _zone_category(zone) != category:
+            continue
+        if _same_names(zone_skills(zone), names):
+            exact = zone
+            break
+        if fuzzy is None:
+            fuzzy = zone
+    chosen = exact or fuzzy
+    if chosen is not None:
+        pool.remove(chosen)
+    return chosen
+
+
+def _group_plan(
+    zones: list[Zone], gaps: list[SkillGap], completed: list[str]
+) -> tuple[str | None, list[_Step]]:
+    """Match the new groups to the zones that already exist.
+
+    A finished zone keeps its skills. Anything else in its category can be
+    renamed onto it. A group with no zone is created. A zone with no group
+    is dropped, unless that zone is already finished.
+    """
+
+    pool = list(zones)
+    steps: list[_Step] = []
+    for category, grouped in gap_groups(gaps):
+        names = [gap.name for gap in grouped]
+        zone = _pull_zone(pool, category, names)
+        if zone is None:
+            steps.append(_Step("create", None, names))
+            continue
+        if _same_names(zone_skills(zone), names):
+            steps.append(_Step("keep", zone, names))
+            continue
+        if zone_cleared(zone, completed):
+            return "A finished zone has to stay.", []
+        steps.append(_Step("rename", zone, names))
+    for zone in pool:
+        if zone_cleared(zone, completed):
+            return "A finished zone has to stay.", []
+        steps.append(_Step("drop", zone, zone_skills(zone)))
+    return None, steps
+
+
+def _grouped_sheet(session: Session, gaps: list[SkillGap]) -> tuple[str, str, str, str]:
+    world = session.world
+    if world is None:
+        return (
+            "Choose at least one skill.",
+            "No zone is leaving.",
+            "The XP you already earned stays.",
+            "",
+        )
+    completed = session.progress.completed_questline_ids
+    error, steps = _group_plan(world.zones, gaps, completed)
+    if error:
+        return (error, "No zone is leaving.", "The XP you already earned stays.", "")
+    staying = [
+        road_name(step.zone)
+        for step in steps
+        if step.action == "keep"
+        and step.zone is not None
+        and zone_cleared(step.zone, completed)
+    ]
+    leaving = [
+        road_name(step.zone)
+        for step in steps
+        if step.action in {"rename", "drop"} and step.zone is not None
+    ]
+    if not staying:
+        done = "No finished zone has to stay."
+    elif len(staying) == 1:
+        done = f"{staying[0]} stays. It is already done."
+    else:
+        done = f"{_names(staying)} stay. They are already done."
+    if len(leaving) == 1:
+        leave = f"{leaving[0]} is leaving. Its quests leave the log."
+    elif leaving:
+        leave = f"{_names(leaving)} are leaving. Their quests leave the log."
+    else:
+        leave = "No zone is leaving."
+    return (done, leave, "The XP you already earned stays.", _grouped_next(steps, completed))
+
+
+def _grouped_next(steps: list[_Step], completed: list[str]) -> str:
+    for step in steps:
+        if step.action == "drop":
+            continue
+        if step.action == "keep" and step.zone is not None:
+            if zone_cleared(step.zone, completed):
+                continue
+            return f"Next: {road_name(step.zone)}"
+        if step.names:
+            return f"Next: {', '.join(step.names)}"
+    return "The road is finished."
+
+
+async def _change_grouped(host: Host, gaps: list[SkillGap]) -> str | None:
+    session = host.session
+    if session is None or session.world is None:
+        return "There is no world yet."
+    world = session.world
+    completed = session.progress.completed_questline_ids
+    error, steps = _group_plan(world.zones, gaps, completed)
+    if error:
+        return error
+    keep_ids = [
+        step.zone.id
+        for step in steps
+        if step.action == "keep" and step.zone is not None
+    ]
+    if keep_ids == [zone.id for zone in world.zones] and all(
+        step.action == "keep" for step in steps
+    ):
+        return None
+
+    previous_world = world.model_copy(deep=True)
+    previous_gaps = [gap.model_copy() for gap in session.profile.gaps]
+    previous_progress = session.progress.model_copy(deep=True)
+    abandoned = False
+    try:
+        built: list[Zone] = []
+        used_ids = {zone.id for zone in world.zones}
+        used_people = {name for zone in world.zones for name in zone.people}
+        position = 0
+        for step in steps:
+            if step.action == "drop":
+                continue
+            if step.action == "keep" and step.zone is not None:
+                built.append(step.zone)
+            elif step.action == "rename" and step.zone is not None:
+                built.append(
+                    await rename_zone(
+                        session.profile, step.zone, step.names[0], step.names
+                    )
+                )
+            else:
+                people = _fresh_people(position, used_people)
+                zone_id = _new_zone_id(skill_category(step.names[0]), used_ids)
+                used_ids.add(zone_id)
+                created = await name_zone(
+                    session.profile,
+                    step.names,
+                    zone_id=zone_id,
+                    people=people,
+                    min_level=position + 1,
+                    max_level=position + 2,
+                )
+                used_people.update(created.people)
+                built.append(created)
+            position += 1
+        if _zone_ids_collide(built):
+            raise GenerationError(
+                "A renamed quest came back with an id this world already uses."
+            )
+        await host.abandon_quest_writes()
+        abandoned = True
+        session.profile.gaps = [gap.model_copy() for gap in gaps]
+        for step in steps:
+            if step.action in {"rename", "drop"} and step.zone is not None:
+                _drop_zone_progress(session.progress, step.zone)
+        world.zones = built
+        if not await host.save_session():
+            raise GenerationError(
+                "The road came back, but this device did not save it."
+            )
+    except GenerationError as exc:
+        session.world = previous_world
+        session.profile.gaps = previous_gaps
+        _restore_progress(session, previous_progress)
+        if abandoned:
+            host.consider_preload()
+        log.error("road change stopped: %s", exc)
+        return str(exc)
+    log.info("road changed: %s", ", ".join(gap.name for gap in gaps))
+    return None
+
+
+def _fresh_people(index: int, used: set[str]) -> list[str]:
+    start = max(index, 0)
+    for offset in range(start, start + 8):
+        cast = list(cast_for(offset))
+        if not any(name in used for name in cast):
+            return cast
+    return [f"{name} {index + 2}" for name in cast_for(0)]
+
+
+def _new_zone_id(category: str, used: set[str]) -> str:
+    raw = "".join(ch.lower() if ch.isalnum() else "-" for ch in category)
+    slug = "-".join(part for part in raw.split("-") if part) or "zone"
+    base = f"zone-{slug}"
+    candidate = base
+    number = 2
+    while candidate in used:
+        candidate = f"{base}-{number}"
+        number += 1
+    return candidate
+
+
+def _zone_ids_collide(zones: list[Zone]) -> bool:
+    ids: list[str] = []
+    for zone in zones:
+        ids.append(zone.id)
+        for quest in zone.questlines:
+            ids.append(quest.id)
+            ids.extend(dialog.id for dialog in quest.dialogs)
+            if quest.miniboss is not None:
+                ids.append(quest.miniboss.id)
+                ids.extend(game.id for game in quest.miniboss.games)
+    return len(ids) != len(set(ids))
 
 
 def _names(names: list[str]) -> str:

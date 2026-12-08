@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from models import XP_PER_LEVEL, Session, Zone
+from models import XP_PER_LEVEL, Session, Zone, zone_skills
 from ui.widgets import Action, bind
 
 OpenZone = Callable[[str], Awaitable[None]]
@@ -257,10 +257,11 @@ def _zone_card(
             ],
         ),
     ]
-    if zone.skill:
+    taught = zone_skills(zone)
+    if taught:
         controls.append(
             ft.Text(
-                zone.skill,
+                ", ".join(taught),
                 size=12,
                 weight=ft.FontWeight.W_600,
                 color=PRIMARY,

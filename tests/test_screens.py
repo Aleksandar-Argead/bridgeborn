@@ -252,9 +252,9 @@ def test_forge_screen_carries_the_chosen_skills() -> None:
         SkillGap(name=name) for name in ("Hooks", "State", "Effects", "Routing")
     ]
     texts = _texts(ForgeScreen(_Host(session)).build())  # type: ignore[arg-type]
-    assert "Carry the four skills: Hooks, State, Effects, Routing" in texts
+    assert "Carry 4 skills across 1 zone: Hooks, State, Effects, Routing" in texts
     assert not any("concept" in text.casefold() for text in texts)
-    assert "Name four zones and the quests in each" in texts
+    assert "Name 1 zone and the quests in each" in texts
     assert "Seat the prewritten cast and map the world" in texts
 
 
@@ -449,7 +449,7 @@ def test_a_failed_gap_call_shows_the_error_and_the_graph(
     texts = _texts(screen.build())
     assert host.draft.error == "Grok did not answer."
     assert "Grok did not answer." in texts
-    assert any("A road is four skills." in text for text in texts)
+    assert any("same group share a zone" in text for text in texts)
     assert "Step 4 of 5" in texts
     assert [gap.name for gap in screen.editor.gaps] == [
         "FastAPI",
@@ -460,7 +460,7 @@ def test_a_failed_gap_call_shows_the_error_and_the_graph(
         "LangChain",
     ]
     assert "1. FastAPI" in texts
-    assert _next_button(screen.build()).disabled is True
+    assert _next_button(screen.build()).disabled is False
 
 
 def test_a_gap_call_is_dropped_when_the_goal_changes_mid_flight(
@@ -491,7 +491,7 @@ def test_a_gap_call_is_dropped_when_the_goal_changes_mid_flight(
     assert "1. FastAPI" not in _texts(screen.build())
 
 
-def test_lack_next_stays_blocked_until_four_and_saves_that_order() -> None:
+def test_lack_next_needs_one_skill_and_saves_that_order() -> None:
     host = _Host()
     host.draft.skills = [KnownSkill(name="Python", level="strong")]
     host.draft.domain = "web APIs"
@@ -506,12 +506,15 @@ def test_lack_next_stays_blocked_until_four_and_saves_that_order() -> None:
         gone.append(route)
 
     host.go = go  # type: ignore[method-assign]
-    for count in (0, 1, 2, 3, 5, 6):
+    host.draft.gaps = []
+    screen.editor.gaps = host.draft.gaps
+    assert _next_button(screen.build()).disabled is True
+    asyncio.run(screen._next())
+    assert gone == []
+    for count in (1, 2, 3, 5, 6):
         host.draft.gaps = [SkillGap(name=f"Extra {index}") for index in range(count)]
         screen.editor.gaps = host.draft.gaps
-        assert _next_button(screen.build()).disabled is True
-        asyncio.run(screen._next())
-        assert gone == []
+        assert _next_button(screen.build()).disabled is False
 
     host.draft.gaps = []
     screen.editor.gaps = host.draft.gaps
@@ -522,7 +525,7 @@ def test_lack_next_stays_blocked_until_four_and_saves_that_order() -> None:
     assert screen.editor.add("Bridgeborn") is None
     assert "5. Bridgeborn" in _texts(screen.build())
     assert "+ FastAPI" in _texts(screen.build())
-    assert _next_button(screen.build()).disabled is True
+    assert _next_button(screen.build()).disabled is False
     assert screen.editor.remove(3) is True
     texts = _texts(screen.build())
     assert not any(text[:1].isdigit() and text.endswith("NumPy") for text in texts)
@@ -914,6 +917,7 @@ def _renamed(zone: Zone, skill: str) -> Zone:
             "name": "Context Fen",
             "description": "A quieter marsh.",
             "skill": skill,
+            "skills": [skill],
             "questlines": [
                 Questline(
                     id=f"{zone.id}-context",
@@ -1146,3 +1150,123 @@ def test_cancel_writes_nothing() -> None:
     ]
     assert session.progress.xp == 200
     assert gone == [host.play("/quests")]
+
+
+def test_a_new_group_opens_another_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+    zone = Zone(
+        id="zone-python",
+        name="The marsh",
+        skill="FastAPI",
+        skills=["FastAPI", "Django"],
+        description="APIs.",
+        min_level=1,
+        max_level=2,
+        people=["Mira", "Calder"],
+        questlines=[
+            Questline(
+                id="quest-api",
+                title="Routes",
+                summary="One idea.",
+                speakers=["Mira"],
+            )
+        ],
+    )
+    session = Session(
+        profile=PlayerProfile(
+            skills=["Python"],
+            domain="web",
+            experience="three years",
+            goal="ship APIs",
+            gaps=[SkillGap(name="FastAPI"), SkillGap(name="Django")],
+        ),
+        world=World(title="The road", zones=[zone]),
+    )
+    host: Host = _Host(session)  # type: ignore[assignment]
+    calls: list[list[str]] = []
+
+    async def name(
+        profile: PlayerProfile,
+        skills: list[str],
+        *,
+        zone_id: str,
+        people: list[str],
+        min_level: int,
+        max_level: int,
+    ) -> Zone:
+        calls.append(skills)
+        return Zone(
+            id=zone_id,
+            name="Script Fen",
+            skill=skills[0],
+            skills=list(skills),
+            description="A new place.",
+            min_level=min_level,
+            max_level=max_level,
+            people=list(people),
+            questlines=[
+                Questline(
+                    id=f"{zone_id}-hooks",
+                    title="Hooks",
+                    summary="One idea.",
+                    speakers=[people[0]],
+                )
+            ],
+        )
+
+    monkeypatch.setattr("ui.road.name_zone", name)
+    screen = RoadScreen(host)
+    assert screen.editor.add("React.js") is None
+    asyncio.run(screen.review())
+    asyncio.run(screen.confirm())
+
+    assert calls == [["React.js"]]
+    assert session.world is not None
+    assert [list(zone.skills) for zone in session.world.zones] == [
+        ["FastAPI", "Django"],
+        ["React.js"],
+    ]
+    assert session.world.zones[0].name == "The marsh"
+    assert session.world.zones[0].id == "zone-python"
+
+
+def test_a_finished_group_does_not_take_another_skill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    zone = Zone(
+        id="zone-python",
+        name="The marsh",
+        skill="FastAPI",
+        skills=["FastAPI", "Django"],
+        description="APIs.",
+        min_level=1,
+        max_level=9,
+        people=["Mira"],
+        questlines=[_written_quest("quest-api", "Routes")],
+    )
+    session = Session(
+        profile=PlayerProfile(
+            skills=["Python"],
+            domain="web",
+            experience="three years",
+            goal="ship APIs",
+            gaps=[SkillGap(name="FastAPI"), SkillGap(name="Django")],
+        ),
+        progress=Progress(completed_questline_ids=["quest-api"]),
+        world=World(title="The road", zones=[zone]),
+    )
+    host: Host = _Host(session)  # type: ignore[assignment]
+
+    async def name(*_args: object, **_kwargs: object) -> Zone:
+        raise AssertionError("a finished zone must not open a call")
+
+    monkeypatch.setattr("ui.road.name_zone", name)
+    screen = RoadScreen(host)
+    assert screen.editor.add("Flask") is None
+    asyncio.run(screen.review())
+    asyncio.run(screen.confirm())
+
+    assert screen.error == "A finished zone has to stay."
+    assert session.world is not None
+    assert [list(item.skills) for item in session.world.zones] == [
+        ["FastAPI", "Django"]
+    ]

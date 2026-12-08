@@ -20,6 +20,7 @@ from models import (
     next_road_step,
     quest_log,
     quest_step,
+    zone_skills,
 )
 from ui.host import Host
 from ui.theme import (
@@ -297,15 +298,16 @@ class QuestsScreen:
         return sections
 
     def _zone_heading(self, zone: Zone, closed: str | None) -> ft.Control:
+        skills = zone_skills(zone)
         lines: list[ft.Control] = [
             ft.Text(
-                zone.skill or zone.name,
+                ", ".join(skills) if skills else zone.name,
                 size=12,
                 weight=ft.FontWeight.W_600,
                 color=PRIMARY,
             )
         ]
-        if zone.skill:
+        if skills:
             lines.append(
                 ft.Text(zone.name, size=12, color=ON_SURFACE_VARIANT)
             )

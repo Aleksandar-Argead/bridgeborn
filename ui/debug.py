@@ -14,6 +14,7 @@ import flet as ft
 
 from generator import (
     GenerationError,
+    forge_step_label,
     forge_world,
     generate_concepts,
     generate_outline,
@@ -122,14 +123,8 @@ async def run_regenerate(host: Host, scope: Scope, on_status: Status) -> str | N
 
 
 async def _world(host: Host, session: Session, on_status: Status) -> None:
-    labels = (
-        "Carrying the four skills…",
-        "Naming zones and quests…",
-        "Mapping the world…",
-    )
-
     async def on_step(index: int) -> None:
-        await on_status(labels[index])
+        await on_status(f"{forge_step_label(session.profile, index)}…")
 
     world = await forge_world(session.profile, on_step)
     await _swap_world(host, session, world)
@@ -138,7 +133,7 @@ async def _world(host: Host, session: Session, on_status: Status) -> None:
 
 async def _zones(host: Host, session: Session, on_status: Status) -> None:
     current = _world_of(session)
-    await on_status("Carrying the four skills…")
+    await on_status(f"{forge_step_label(session.profile, 0)}…")
     concepts = await generate_concepts(session.profile)
     await on_status("Naming zones and quests…")
     outline = await generate_outline(session.profile, concepts)

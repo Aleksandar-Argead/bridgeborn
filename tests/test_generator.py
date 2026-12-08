@@ -54,26 +54,30 @@ def test_concepts_are_the_chosen_gaps_and_do_not_call_the_model(
     profile.gaps = _gaps(*ROAD)
     concepts = asyncio.run(generate_concepts(profile))
 
-    assert concepts == list(ROAD)
-    assert forge_step_label(profile, 0) == "Carry the four skills: " + ", ".join(ROAD)
+    assert concepts == [list(ROAD)]
+    assert (
+        forge_step_label(profile, 0)
+        == "Carry 4 skills across 1 zone: " + ", ".join(ROAD)
+    )
     assert "concept" not in forge_step_label(profile, 0).casefold()
-    assert forge_step_label(_profile(), 0) == "Carry the four chosen skills"
+    assert forge_step_label(_profile(), 0) == "Carry the chosen skills"
 
 
-@pytest.mark.parametrize("count", [0, 3, 5])
-def test_concepts_require_exactly_four_gaps(
-    monkeypatch: pytest.MonkeyPatch, count: int
+def test_concepts_group_by_category_and_reject_an_empty_road(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def post(_: str, body: dict[str, object]) -> dict[str, object]:
         raise AssertionError(body)
 
-    monkeypatch.setenv("XAI_API_KEY", "secret-value")
-    monkeypatch.setattr("generator._load_env_file", lambda: None)
     monkeypatch.setattr("generator._post", post)
     profile = _profile()
-    profile.gaps = _gaps(*(f"Skill {index}" for index in range(count)))
-    with pytest.raises(GenerationError, match="Exactly four"):
-        asyncio.run(generate_world(profile))
+    profile.gaps = _gaps("FastAPI", "React.js", "Django", "Flet")
+    concepts = asyncio.run(generate_concepts(profile))
+    assert concepts == [["FastAPI", "Django"], ["React.js"], ["Flet"]]
+
+    profile.gaps = []
+    with pytest.raises(GenerationError, match="at least one skill"):
+        asyncio.run(generate_concepts(profile))
 
 
 def test_a_bad_first_answer_is_retried_once(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,7 +181,7 @@ def test_generation_logs_steps_and_keeps_the_key_out(
             raise AssertionError("the forge must not ask for concept names")
         if name == "world_outline":
             captured["input"] = body["input"]
-            return _answer(_outline_payload())
+            return _answer(_outline_payload(1))
         raise GenerationError(f"refused {key}")
 
     monkeypatch.setenv("XAI_API_KEY", "secret-value")
@@ -190,11 +194,12 @@ def test_generation_logs_steps_and_keeps_the_key_out(
     world = asyncio.run(generate_world(profile))
 
     assert world.title == "The crossing"
-    assert [zone.skill for zone in world.zones] == list(ROAD)
-    assert [zone.name for zone in world.zones] == [f"Zone {index}" for index in range(4)]
+    assert [zone.skills for zone in world.zones] == [list(ROAD)]
+    assert [zone.skill for zone in world.zones] == ["Hooks"]
+    assert [zone.name for zone in world.zones] == ["Zone 0"]
     prompt = captured["input"]
     assert isinstance(prompt, str)
-    assert "Concepts, in zone order:\n1. Hooks\n2. State\n3. Effects\n4. Routing" in prompt
+    assert "Zones, in order:\n1. Hooks, State, Effects, Routing" in prompt
     text = caplog.text
     assert "secret-value" not in text
     assert "forge step 1" in text
@@ -202,7 +207,7 @@ def test_generation_logs_steps_and_keeps_the_key_out(
     assert "named concepts" not in text
     assert "grok concepts" not in text
     assert "named world 'The crossing'" in text
-    assert "forge mapped 'The crossing': 4 zones, 4 quests" in text
+    assert "forge mapped 'The crossing': 1 zones, 1 quests" in text
     assert "grok world_outline attempt 1 ok" in text
 
 
@@ -321,7 +326,7 @@ def _answer(payload: dict[str, object]) -> dict[str, object]:
     }
 
 
-def _outline_payload() -> dict[str, object]:
+def _outline_payload(count: int = 4) -> dict[str, object]:
     return {
         "title": "The crossing",
         "zones": [
@@ -340,7 +345,7 @@ def _outline_payload() -> dict[str, object]:
                     }
                 ],
             }
-            for index in range(4)
+            for index in range(count)
         ],
     }
 

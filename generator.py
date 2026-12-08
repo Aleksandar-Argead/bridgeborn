@@ -3,8 +3,8 @@
 The key is read from the environment, or from a local `.env`, at call time. It
 is never written into the session, the request body, or an error string.
 
-Forging carries the four chosen skills, then asks for four zones and quest
-titles. Writing a quest is a separate call. Quests a level 1 player can enter are
+Forging groups the chosen skills into zones, then asks for those zones and
+their quest titles. Writing a quest is a separate call. Quests a level 1 player can enter are
 written as soon as the world exists, and level 2 quests start once four are
 cleared. Anything past that is written when the player opens it. A step is
 reported only when its query is about to run. A failed call raises
@@ -38,6 +38,7 @@ from models import (
     TeachingDialog,
     World,
     Zone,
+    gap_groups,
     skill_graph,
 )
 
@@ -55,7 +56,6 @@ class GenerationError(Exception):
 
 
 FORGE_STEPS = 3
-ZONE_COUNT = 4
 CAST_SIZE = 10
 
 # Ten people per zone, in zone order. The model names quests. It does not name
@@ -90,15 +90,38 @@ ZONE_CASTS: tuple[tuple[str, ...], ...] = (
 )
 
 
+def cast_for(index: int) -> tuple[str, ...]:
+    """Ten people for this zone. The first zones use the prewritten casts.
+
+    A later zone reuses a cast with a generation mark so the names stay unique.
+    """
+
+    if index < 0:
+        index = 0
+    if index < len(ZONE_CASTS):
+        return ZONE_CASTS[index]
+    generation = index // len(ZONE_CASTS) + 1
+    base = ZONE_CASTS[index % len(ZONE_CASTS)]
+    return tuple(f"{name} {generation}" for name in base)
+
+
 def forge_step_label(profile: PlayerProfile, index: int) -> str:
-    names = [gap.name for gap in profile.gaps]
-    if len(names) == ZONE_COUNT:
-        first = f"Carry the four skills: {', '.join(names)}"
+    groups = gap_groups(profile.gaps)
+    if groups:
+        flat = [gap.name for _, grouped in groups for gap in grouped]
+        count = len(groups)
+        zone_word = "zone" if count == 1 else "zones"
+        first = (
+            f"Carry {len(flat)} skills across {count} {zone_word}: "
+            + ", ".join(flat)
+        )
+        second = f"Name {count} {zone_word} and the quests in each"
     else:
-        first = "Carry the four chosen skills"
+        first = "Carry the chosen skills"
+        second = "Name the zones and the quests in each"
     labels = (
         first,
-        "Name four zones and the quests in each",
+        second,
         "Seat the prewritten cast and map the world",
     )
     return labels[index]
@@ -126,30 +149,48 @@ class WorldOutline(Model):
     """The small shape a forge call must return. No dialogs, no minibosses."""
 
     title: str = Field(min_length=1)
-    zones: list[ZoneStub] = Field(min_length=ZONE_COUNT, max_length=ZONE_COUNT)
+    zones: list[ZoneStub] = Field(min_length=1)
 
 
-def map_outline(outline: WorldOutline, concepts: list[str] | None = None) -> World:
-    """Turn named zones and quests into a world whose quests are not written yet.
-
-    `concepts` are the chosen skills, in zone order. The model names the place.
-    It does not get to rename or drop the skill. An outline mapped without
-    concepts, such as a world saved before the road, leaves the skill blank.
-    """
+def _normalize_groups(
+    concepts: list[str] | list[list[str]] | None,
+) -> list[list[str]] | None:
+    """Zone skill lists. A flat list is one skill per zone, the old shape."""
 
     if concepts is None:
-        skills = [""] * len(outline.zones)
-    elif len(concepts) != ZONE_COUNT:
-        raise GenerationError("Four concepts are required before the zones are named.")
-    else:
-        skills = concepts
-    return World(
-        title=outline.title,
-        zones=[
+        return None
+    if not concepts:
+        return []
+    first = concepts[0]
+    if isinstance(first, str):
+        return [[name] for name in concepts]  # type: ignore[misc]
+    return [list(group) for group in concepts]  # type: ignore[union-attr]
+
+
+def map_outline(
+    outline: WorldOutline, concepts: list[str] | list[list[str]] | None = None
+) -> World:
+    """Turn named zones and quests into a world whose quests are not written yet.
+
+    `concepts` are the skills in each zone, in zone order. A flat list is one
+    skill per zone. The model names the place. It does not get to rename or
+    drop a skill. An outline mapped without concepts, such as a world saved
+    before the road, leaves the skills blank.
+    """
+
+    groups = _normalize_groups(concepts)
+    if groups is not None and len(groups) != len(outline.zones):
+        raise GenerationError("The named zones do not match the skill groups.")
+    zones: list[Zone] = []
+    for index, zone in enumerate(outline.zones):
+        cast = cast_for(index)
+        names = [] if groups is None else groups[index]
+        zones.append(
             Zone(
                 id=zone.id,
                 name=zone.name,
-                skill=skill,
+                skill=names[0] if names else "",
+                skills=list(names),
                 description=zone.description,
                 min_level=zone.min_level,
                 max_level=zone.max_level,
@@ -164,11 +205,8 @@ def map_outline(outline: WorldOutline, concepts: list[str] | None = None) -> Wor
                     for quest in zone.questlines
                 ],
             )
-            for zone, cast, skill in zip(
-                outline.zones, ZONE_CASTS, skills, strict=True
-            )
-        ],
-    )
+        )
+    return World(title=outline.title, zones=zones)
 
 
 def _cast_speakers(speakers: list[str], cast: tuple[str, ...], title: str) -> list[str]:
@@ -265,53 +303,78 @@ class WrittenQuest(Model):
     miniboss: WrittenBoss
 
 
-async def generate_concepts(profile: PlayerProfile) -> list[str]:
-    """The four skills chosen on the Lack, in that order.
+async def generate_concepts(profile: PlayerProfile) -> list[list[str]]:
+    """The chosen skills, grouped into zones. This does not call the model.
 
-    This does not call the model. Any other count is a GenerationError.
+    Skills that share a graph category share a zone. An empty road is a
+    GenerationError. Any other length is allowed.
     """
 
-    concepts = [gap.name for gap in profile.gaps]
-    if len(concepts) != ZONE_COUNT:
+    groups = gap_groups(profile.gaps)
+    if not groups:
         raise GenerationError(
-            "Exactly four chosen skills are required before a world is forged."
+            "Choose at least one skill before a world is forged."
         )
-    log.info("carrying skills: %s", ", ".join(concepts))
+    concepts = [[gap.name for gap in grouped] for _, grouped in groups]
+    log.info(
+        "carrying skills: %s",
+        "; ".join(", ".join(names) for names in concepts),
+    )
     return concepts
 
 
-async def generate_outline(profile: PlayerProfile, concepts: list[str]) -> WorldOutline:
-    """Name four zones and the quests in each. People stay off this call."""
-    if len(concepts) != ZONE_COUNT:
-        raise GenerationError("Four concepts are required before the zones are named.")
-    log.info("naming zones for %s", ", ".join(concepts))
+def _reject_zone_count(outline: WorldOutline, count: int) -> None:
+    if len(outline.zones) != count:
+        raise GenerationError(
+            f"Grok named {len(outline.zones)} zones, not {count}."
+        )
+
+
+async def generate_outline(
+    profile: PlayerProfile, concepts: list[str] | list[list[str]]
+) -> WorldOutline:
+    """Name one zone per skill group, and the quests in each. People stay off this call."""
+
+    groups = _normalize_groups(concepts) or []
+    if not groups:
+        raise GenerationError("Choose at least one skill before the zones are named.")
+    count = len(groups)
+    zone_word = "zone" if count == 1 else "zones"
+    skill_lines = "\n".join(
+        f"{index + 1}. {', '.join(names)}" for index, names in enumerate(groups)
+    )
+    bands = ", ".join(f"{index + 1}-{index + 2}" for index in range(count))
     speakers = "\n".join(
-        f"Zone {index + 1} ({concept}) may only use: {', '.join(cast)}."
-        for index, (concept, cast) in enumerate(zip(concepts, ZONE_CASTS, strict=True))
+        f"Zone {index + 1} ({', '.join(names)}) may only use: "
+        f"{', '.join(cast_for(index))}."
+        for index, names in enumerate(groups)
+    )
+    log.info(
+        "naming zones for %s",
+        "; ".join(", ".join(names) for names in groups),
     )
     outline = await _complete(
         WorldOutline,
         "world_outline",
         (
-            "Name a world of exactly four zones, one per concept, in the same order. "
-            "Those concepts are the player's chosen skills. Do not rename a skill, "
-            "drop one, or change their order. Name only a short fantasy place, a "
-            "one-sentence description, and one to three quests. A quest is a title, "
-            "a one-sentence summary of what it teaches, and the people the player "
-            "will talk to. Do not write dialogs. Ids are short unique slugs. Level "
-            "bands rise across the four zones and do not overlap: 1-2, 2-3, 3-4, 4-5 "
-            "is a fine pattern. speakers must be copied from that zone's allowed "
-            "list. Do not invent people."
+            f"Name a world of exactly {count} {zone_word}, in the order given. "
+            "Each line is one zone and the skills that share it. Do not rename a "
+            "skill, drop one, split a zone, or change their order. Name only a "
+            "short fantasy place, a one-sentence description, and one to three "
+            "quests that teach that zone's skills. A quest is a title, a "
+            "one-sentence summary of what it teaches, and the people the player "
+            "will talk to. Do not write dialogs. Ids are short unique slugs. "
+            "Level bands rise across the zones and do not overlap: "
+            f"{bands}. "
+            "speakers must be copied from that zone's allowed list. Do not invent "
+            "people."
         ),
         (
             f"World for someone who knows {', '.join(profile.skill_names())} "
             f"in {profile.domain} and wants {profile.goal}.\n"
-            f"Concepts, in zone order:\n"
-            + "\n".join(
-                f"{index + 1}. {concept}" for index, concept in enumerate(concepts)
-            )
-            + f"\n{speakers}"
+            f"Zones, in order:\n{skill_lines}\n{speakers}"
         ),
+        accept=lambda proposal: _reject_zone_count(proposal, count),
     )
     _log_outline(outline)
     return outline
@@ -380,34 +443,44 @@ class RenamedPlace(Model):
     questlines: list[QuestStub] = Field(min_length=1, max_length=3)
 
 
-async def rename_zone(profile: PlayerProfile, zone: Zone, skill: str) -> Zone:
-    """Rename this zone's place and its quest titles for one new skill.
+async def rename_zone(
+    profile: PlayerProfile,
+    zone: Zone,
+    skill: str,
+    skills: list[str] | None = None,
+) -> Zone:
+    """Rename this zone's place and its quest titles for a new skill group.
 
     The people, the id, and the level band stay. The quests come back
-    unwritten. This call does not write their lessons.
+    unwritten. This call does not write their lessons. `skills` is the whole
+    group; `skill` is the name used when the group is a single skill.
     """
 
+    taught = [name.strip() for name in (skills if skills is not None else [skill]) if name.strip()]
+    if not taught:
+        taught = [skill]
+    shown = ", ".join(taught)
     cast = tuple(zone.people)
     if not cast:
         raise GenerationError(f"{zone.name} has nobody to give its quests.")
-    log.info("renaming %s for %s", zone.name, skill)
+    log.info("renaming %s for %s", zone.name, shown)
     result = await _complete(
         RenamedPlace,
         "renamed_zone",
         (
-            "Rename one zone's place and its quest titles for a new skill. "
-            "The skill name is fixed. Do not rename it, and do not invent a "
-            "different one. Return a short fantasy place name, a one-sentence "
-            "description, and one to three quests. A quest is a title, a "
-            "one-sentence summary of what it teaches, and the people the "
-            "player will talk to. Do not write dialogs or a miniboss. Ids are "
-            "short unique slugs. speakers must be copied from the allowed "
+            "Rename one zone's place and its quest titles for the skills it "
+            "teaches now. Those skill names are fixed. Do not rename one, drop "
+            "one, or invent a different one. Return a short fantasy place name, "
+            "a one-sentence description, and one to three quests. A quest is a "
+            "title, a one-sentence summary of what it teaches, and the people "
+            "the player will talk to. Do not write dialogs or a miniboss. Ids "
+            "are short unique slugs. speakers must be copied from the allowed "
             "list. Do not invent people."
         ),
         (
             f"Player knows {', '.join(profile.skill_names())} in {profile.domain}.\n"
             f"Goal: {profile.goal}.\n"
-            f"The skill this zone teaches now: {skill}.\n"
+            f"The skill this zone teaches now: {shown}.\n"
             f"The place it replaces: {zone.name}. {zone.description}\n"
             f"Allowed speakers: {', '.join(cast)}."
         ),
@@ -432,9 +505,77 @@ async def rename_zone(profile: PlayerProfile, zone: Zone, skill: str) -> Zone:
         update={
             "name": result.name,
             "description": result.description,
-            "skill": skill,
+            "skill": taught[0],
+            "skills": taught,
             "questlines": quests,
         }
+    )
+
+
+async def name_zone(
+    profile: PlayerProfile,
+    skills: list[str],
+    *,
+    zone_id: str,
+    people: list[str],
+    min_level: int,
+    max_level: int,
+) -> Zone:
+    """Name a new zone for one group of skills. Its quests come back unwritten."""
+
+    taught = [name.strip() for name in skills if name.strip()]
+    if not taught:
+        raise GenerationError("A new zone needs at least one skill.")
+    cast = tuple(people)
+    if not cast:
+        raise GenerationError("A new zone has nobody to give its quests.")
+    shown = ", ".join(taught)
+    log.info("naming a zone for %s", shown)
+    result = await _complete(
+        RenamedPlace,
+        "named_zone",
+        (
+            "Name one new zone for a group of skills that share it. The skill "
+            "names are fixed. Do not rename one, drop one, or invent a different "
+            "skill. Return a short fantasy place name, a one-sentence description, "
+            "and one to three quests that teach those skills. A quest is a title, "
+            "a one-sentence summary, and the people the player will talk to. Do "
+            "not write dialogs or a miniboss. Ids are short unique slugs. "
+            "speakers must be copied from the allowed list. Do not invent people."
+        ),
+        (
+            f"Player knows {', '.join(profile.skill_names())} in {profile.domain}.\n"
+            f"Goal: {profile.goal}.\n"
+            f"Skills this zone teaches: {shown}.\n"
+            f"Allowed speakers: {', '.join(cast)}."
+        ),
+    )
+    try:
+        quests = [
+            Questline(
+                id=_scoped_id(zone_id, quest.id),
+                title=quest.title,
+                summary=quest.summary,
+                speakers=_cast_speakers(quest.speakers, cast, quest.title),
+            )
+            for quest in result.questlines
+        ]
+    except GenerationError:
+        log.error("new zone for %s named nobody on its cast", shown)
+        raise
+    if len({quest.id for quest in quests}) != len(quests):
+        raise GenerationError("A new zone named two quests with the same id.")
+    log.info("named %s with %s quests", result.name, len(quests))
+    return Zone(
+        id=zone_id,
+        name=result.name,
+        skill=taught[0],
+        skills=taught,
+        description=result.description,
+        min_level=min_level,
+        max_level=max_level,
+        people=list(cast),
+        questlines=quests,
     )
 
 

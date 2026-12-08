@@ -24,6 +24,7 @@ from models import (
     people_in,
     portrait_url,
     fallback_gaps,
+    gap_groups,
     next_road_step,
     quest_log,
     quest_step,
@@ -653,6 +654,20 @@ def test_a_gap_keeps_a_graph_id_and_an_old_profile_has_none() -> None:
     )
     assert legacy.gaps == []
     assert PlayerProfile.model_validate(legacy.model_dump()).gaps == []
+
+
+def test_gap_groups_share_a_category_and_keep_the_players_order() -> None:
+    groups = gap_groups(
+        [
+            SkillGap(name=name)
+            for name in ("FastAPI", "React.js", "Django", "Flet", "Git")
+        ]
+    )
+    assert [(name, [gap.name for gap in grouped]) for name, grouped in groups] == [
+        ("Python", ["FastAPI", "Django"]),
+        ("JavaScript", ["React.js"]),
+        ("Other skills", ["Flet", "Git"]),
+    ]
 
 
 def test_fallback_gaps_follow_the_goal_then_known_skills() -> None:

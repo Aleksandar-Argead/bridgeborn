@@ -265,6 +265,7 @@ class Zone(Model):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     skill: str = ""
+    skills: list[str] = Field(default_factory=list)
     description: str = Field(min_length=1)
     min_level: int = Field(ge=1)
     max_level: int = Field(ge=1)
@@ -274,20 +275,32 @@ class Zone(Model):
     @model_validator(mode="before")
     @classmethod
     def fill_missing_skill(cls, data: object) -> object:
-        """A world saved before the road has no skill. Leave it unlabeled."""
+        """A world saved before the road has no skill. Leave it unlabeled.
 
-        if not isinstance(data, dict) or "skill" not in data:
+        `skills` is every skill this zone teaches. A save from before zones
+        were groups stores one `skill`, and that name becomes the only entry.
+        """
+
+        if not isinstance(data, dict):
             return data
-        skill = data.get("skill")
-        if isinstance(skill, str) and skill.strip():
-            cleaned = skill.strip()
-            if cleaned == skill:
-                return data
-            updated = dict(data)
-            updated["skill"] = cleaned
-            return updated
         updated = dict(data)
-        updated["skill"] = ""
+        skill = updated.get("skill")
+        if isinstance(skill, str) and skill.strip():
+            updated["skill"] = skill.strip()
+        else:
+            updated["skill"] = ""
+        skills = updated.get("skills")
+        if not isinstance(skills, list):
+            updated["skills"] = [updated["skill"]] if updated["skill"] else []
+        else:
+            cleaned = [
+                item.strip()
+                for item in skills
+                if isinstance(item, str) and item.strip()
+            ]
+            updated["skills"] = cleaned
+            if not updated["skill"] and cleaned:
+                updated["skill"] = cleaned[0]
         return updated
 
     @model_validator(mode="after")
@@ -441,6 +454,33 @@ class KnownSkill(Model):
         return self.model_copy(update={"level": next_skill_level(self.level)})
 
 
+OTHER_SKILLS = "Other skills"
+
+
+def skill_category(name: str) -> str:
+    """The root category for this skill, or Other skills when it has none.
+
+    A parent in the graph is a category. The root is that category when it
+    has children. A root with no children, and a name that is not in the
+    graph, share Other skills. That is the same split as skill_groups.
+    """
+
+    by_id = {skill.id: skill for skill in skill_graph()}
+    node = _find_skill(name)
+    if node is None:
+        return OTHER_SKILLS
+    seen: set[int] = set()
+    while node.parent_id is not None and node.id not in seen:
+        seen.add(node.id)
+        parent = by_id.get(node.parent_id)
+        if parent is None:
+            break
+        node = parent
+    if any(skill.parent_id == node.id for skill in skill_graph()):
+        return node.name
+    return OTHER_SKILLS
+
+
 class SkillGap(Model):
     """One skill the road will teach.
 
@@ -455,6 +495,24 @@ class SkillGap(Model):
     @classmethod
     def bind_graph_id(cls, data: object) -> object:
         return _bind_graph_name(data)
+
+
+def gap_groups(gaps: list[SkillGap]) -> list[tuple[str, list[SkillGap]]]:
+    """Group the road by category, in the order each category first appears.
+
+    Skills inside a group stay in the order the player listed them. One group
+    is one zone. A later group is a later zone, not another skill on its own.
+    """
+
+    order: list[str] = []
+    buckets: dict[str, list[SkillGap]] = {}
+    for gap in gaps:
+        category = skill_category(gap.name)
+        if category not in buckets:
+            order.append(category)
+            buckets[category] = []
+        buckets[category].append(gap)
+    return [(category, buckets[category]) for category in order]
 
 
 class PlayerProfile(Model):
@@ -1085,10 +1143,24 @@ class Session(Model):
         raise KeyError(miniboss_id)
 
 
-def road_name(zone: Zone) -> str:
-    """The skill this zone teaches, or the place when that was not stored."""
+def zone_skills(zone: Zone) -> list[str]:
+    """The skills this zone teaches. An old save has the single skill, or none."""
 
-    return zone.skill or zone.name
+    names = [name.strip() for name in zone.skills if name.strip()]
+    if names:
+        return names
+    if zone.skill.strip():
+        return [zone.skill.strip()]
+    return []
+
+
+def road_name(zone: Zone) -> str:
+    """The skills this zone teaches, or the place when none were stored."""
+
+    names = zone_skills(zone)
+    if not names:
+        return zone.name
+    return ", ".join(names)
 
 
 def next_road_step(world: World, progress: Progress) -> str:
