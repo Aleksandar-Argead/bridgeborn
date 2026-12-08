@@ -26,7 +26,6 @@ from ui.world import build_world
 XP_SEGMENTS = 4
 _STATUS_LABEL = {
     "in_progress": "? In Progress",
-    "quest": "! Quest",
     "replay": "Replay",
 }
 
@@ -103,7 +102,7 @@ class ZonesScreen:
 
 
 class ZoneScreen:
-    """Everyone in one zone. Talk is there only when that person has a quest."""
+    """Everyone in one zone. A quest title opens that person."""
 
     def __init__(self, host: Host, zone_id: str) -> None:
         self.host = host
@@ -331,9 +330,8 @@ class ZoneScreen:
             mark: ft.Control = ft.Icon(
                 ft.Icons.CHAT_BUBBLE_OUTLINE, size=18, color=ON_SURFACE_VARIANT
             )
-            label, status, blurb = "", "Here", "Nothing to ask them yet."
+            status, blurb = "Here", "Nothing to ask them yet."
             status_color = ON_SURFACE_VARIANT
-            label_color = ON_SURFACE_VARIANT
         else:
             mark = ft.Text(
                 "?" if active else "!",
@@ -341,14 +339,19 @@ class ZoneScreen:
                 weight=ft.FontWeight.W_600,
                 color=PRIMARY,
             )
-            label = primary.label
-            status = _STATUS_LABEL[primary.status]
+            status = _STATUS_LABEL.get(primary.status, "")
             blurb = primary.blurb
             status_color = PRIMARY if active else ON_SURFACE_VARIANT
-            label_color = PRIMARY if active else ON_SURFACE_VARIANT
         buttons = (
-            [self._talk_button(encounter.person, open_ok=open_ok, active=active)]
-            if encounter.talks
+            [
+                self._talk_button(
+                    encounter.person,
+                    primary.label,
+                    open_ok=open_ok,
+                    active=active,
+                )
+            ]
+            if primary is not None
             else []
         )
         badge = ft.Container(
@@ -360,33 +363,24 @@ class ZoneScreen:
             border=ft.Border.all(1, border),
             content=mark,
         )
-        heading_row = ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            controls=[
-                ft.Text(
-                    label,
-                    size=11,
-                    weight=ft.FontWeight.W_600,
-                    color=label_color,
-                    expand=True,
-                ),
-                ft.Text(status, size=11, color=status_color),
-            ],
-        )
+        name_row: list[ft.Control] = [
+            ft.Text(
+                encounter.person,
+                size=16,
+                weight=ft.FontWeight.W_600,
+                color=ON_SURFACE,
+                expand=True,
+            )
+        ]
+        if status:
+            name_row.append(ft.Text(status, size=11, color=status_color))
         identity: list[ft.Control] = [
             badge,
-            ft.Column(
-                spacing=2,
+            ft.Row(
                 expand=True,
-                controls=[
-                    heading_row,
-                    ft.Text(
-                        encounter.person,
-                        size=16,
-                        weight=ft.FontWeight.W_600,
-                        color=ON_SURFACE,
-                    ),
-                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=name_row,
             ),
         ]
         body: list[ft.Control] = [
@@ -406,15 +400,12 @@ class ZoneScreen:
             content=ft.Column(spacing=16, controls=body),
         )
 
-    def _talk_button(self, name: str, *, open_ok: bool, active: bool) -> ft.Control:
+    def _talk_button(
+        self, name: str, title: str, *, open_ok: bool, active: bool
+    ) -> ft.Control:
         async def talk(_: ft.ControlEvent) -> None:
             await self.open_npc(name)
 
-        label: list[ft.Control] = [
-            ft.Text("Talk", size=14, weight=ft.FontWeight.W_600, color=ON_SURFACE)
-        ]
-        if active:
-            label.append(ft.Icon(ft.Icons.CHEVRON_RIGHT, size=18, color=ON_SURFACE))
         return ft.Row(
             controls=[
                 ft.OutlinedButton(
@@ -426,11 +417,27 @@ class ZoneScreen:
                         side=ft.BorderSide(1, OUTLINE if active else OUTLINE_VARIANT),
                         bgcolor=CONTAINER,
                         shape=ft.RoundedRectangleBorder(radius=8),
+                        padding=ft.Padding.symmetric(horizontal=16),
                     ),
                     content=ft.Row(
-                        alignment=ft.MainAxisAlignment.CENTER,
-                        spacing=4,
-                        controls=label,
+                        tight=True,
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Text(
+                                title,
+                                size=14,
+                                weight=ft.FontWeight.W_600,
+                                color=ON_SURFACE,
+                                expand=True,
+                                max_lines=1,
+                                no_wrap=True,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                            ),
+                            ft.Icon(
+                                ft.Icons.CHEVRON_RIGHT, size=18, color=ON_SURFACE
+                            ),
+                        ],
                     ),
                     on_click=talk if open_ok else None,
                 )
