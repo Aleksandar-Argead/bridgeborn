@@ -127,26 +127,34 @@ class Questline(Model):
 OfferStatus = Literal["in_progress", "quest", "replay"]
 
 
+TalkKind = Literal["quest", "talk"]
+
+
 @dataclass(frozen=True)
 class TalkPoint:
-    """One quest a person can be talked to about. Cleared quests stay, as replays."""
+    """One thing to do with this person.
+
+    `quest` is a quest they give. `talk` is a lesson they speak in a quest
+    someone else gives. Cleared quests stay, as replays.
+    """
 
     questline_id: str
     label: str
     status: OfferStatus
     blurb: str
+    kind: TalkKind = "quest"
 
 
 @dataclass(frozen=True)
 class Encounter:
-    """One person in a zone. `talks` is empty when they have no quest."""
+    """One person in a zone. `talks` is empty when they have nothing to say."""
 
     person: str
     talks: tuple[TalkPoint, ...] = ()
 
 
 def quest_speakers(quest: Questline) -> list[str]:
-    """People who can offer this quest, speakers first.
+    """People named on this quest, giver first.
 
     A forge result names speakers before the lessons exist. A written quest
     also speaks through its dialogs, and an older quest may only have npc_name.
@@ -164,6 +172,17 @@ def quest_speakers(quest: Questline) -> list[str]:
         add(dialog.npc_name)
     add(quest.npc_name)
     return names
+
+
+def quest_giver(quest: Questline) -> str | None:
+    """The person who gives this quest. Later voices only speak in its lessons.
+
+    Offer order is the forged speaker list, then the dialog speakers, then
+    `npc_name`. The first of those gives the quest.
+    """
+
+    voices = quest.voices()
+    return voices[0] if voices else None
 
 
 class Zone(Model):
@@ -244,6 +263,20 @@ class NpcTopic:
     answer: str
 
 
+LessonState = Literal["ready", "read", "locked"]
+
+
+@dataclass(frozen=True)
+class NpcLesson:
+    """A lesson this person speaks in a quest they do not give."""
+
+    questline_id: str
+    index: int
+    quest_title: str
+    preview: str
+    state: LessonState
+
+
 @dataclass(frozen=True)
 class NpcVisit:
     name: str
@@ -251,6 +284,7 @@ class NpcVisit:
     greeting: str
     quests: tuple[NpcQuestOffer, ...]
     topics: tuple[NpcTopic, ...]
+    lessons: tuple[NpcLesson, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -297,22 +331,28 @@ def people_in(zone: Zone) -> list[str]:
 
 
 def npc_visit(zone: Zone, name: str, progress: Progress) -> NpcVisit | None:
-    """What this person can offer. None when they are not in the zone."""
+    """What this person can offer. None when they are not in the zone.
+
+    A quest is listed only for the person who gives it. Someone who only
+    speaks in its lessons gets those lessons, not the quest.
+    """
 
     if name not in people_in(zone):
         return None
     offers = [
         _quest_offer(quest, progress)
         for quest in zone.questlines
-        if name in quest_speakers(quest)
+        if quest_giver(quest) == name
     ]
     offers.sort(key=lambda offer: _STATUS_ORDER[offer.status])
+    lessons = _lessons(zone, name, progress)
     return NpcVisit(
         name=name,
-        role=_role(zone, offers),
-        greeting=_greeting(zone, offers),
+        role=_role(zone, offers, lessons),
+        greeting=_greeting(zone, offers, lessons),
         quests=tuple(offers),
         topics=tuple(_topics(zone, name, progress)),
+        lessons=tuple(lessons),
     )
 
 
@@ -402,15 +442,24 @@ def _earned_xp(quest: Questline, progress: Progress) -> int:
     return xp
 
 
-def _role(zone: Zone, offers: list[NpcQuestOffer]) -> str:
+def _role(
+    zone: Zone, offers: list[NpcQuestOffer], lessons: list[NpcLesson]
+) -> str:
     for status in ("in_progress", "available", "named", "cleared"):
         for offer in offers:
             if offer.status == status:
                 return offer.title
+    for lesson in lessons:
+        if lesson.state != "read":
+            return lesson.quest_title
+    if lessons:
+        return lessons[0].quest_title
     return zone.name
 
 
-def _greeting(zone: Zone, offers: list[NpcQuestOffer]) -> str:
+def _greeting(
+    zone: Zone, offers: list[NpcQuestOffer], lessons: list[NpcLesson]
+) -> str:
     for offer in offers:
         if offer.status == "in_progress":
             return f"You are partway through {offer.title}. {offer.summary}"
@@ -422,13 +471,51 @@ def _greeting(zone: Zone, offers: list[NpcQuestOffer]) -> str:
             return f"{offer.summary} The lesson is written when you open it."
     if any(offer.status == "cleared" for offer in offers):
         return f"You already finished what I teach in {zone.name}."
+    ready = next((lesson for lesson in lessons if lesson.state == "ready"), None)
+    if ready is not None:
+        return ready.preview
+    if any(lesson.state == "locked" for lesson in lessons):
+        return f"Come back when you are further along in {lessons[0].quest_title}."
+    if lessons:
+        return f"We already talked through {lessons[0].quest_title}."
     return f"I have nothing to teach in {zone.name} yet."
+
+
+def _lessons(zone: Zone, name: str, progress: Progress) -> list[NpcLesson]:
+    """Lessons this person speaks in quests given by someone else."""
+
+    read = set(progress.completed_dialog_ids)
+    lessons: list[NpcLesson] = []
+    for quest in zone.questlines:
+        if quest_giver(quest) == name:
+            continue
+        for index, dialog in enumerate(quest.dialogs):
+            if dialog.npc_name != name:
+                continue
+            if dialog.id in read:
+                state: LessonState = "read"
+            elif all(item.id in read for item in quest.dialogs[:index]):
+                state = "ready"
+            else:
+                state = "locked"
+            lessons.append(
+                NpcLesson(
+                    questline_id=quest.id,
+                    index=index,
+                    quest_title=quest.title,
+                    preview=dialog.paragraphs[0],
+                    state=state,
+                )
+            )
+    return lessons
 
 
 def _topics(zone: Zone, name: str, progress: Progress) -> list[NpcTopic]:
     topics: list[NpcTopic] = []
     completed = set(progress.completed_dialog_ids)
     for quest in zone.questlines:
+        if quest_giver(quest) != name:
+            continue
         theirs = [dialog for dialog in quest.dialogs if dialog.npc_name == name]
         for dialog in theirs:
             if dialog.id not in completed:
@@ -503,16 +590,17 @@ class Session(Model):
     def encounters(self, zone_id: str) -> list[Encounter]:
         """Everyone in this zone, whether or not a quest names them.
 
-        A quest the person speaks for is a talk point, including one already
-        cleared: quests can be played again. People the cast lists and no quest
-        uses are still here, with nothing to talk about. Someone already in a
-        lesson is listed first.
+        The quest itself is only on the person who gives it, including one
+        already cleared: quests can be played again. Anyone else who speaks a
+        lesson gets a talk point for that lesson, not a second copy of the
+        quest. People the cast lists and no quest uses are still here, with
+        nothing to talk about. Someone already in a lesson is listed first.
         """
 
         zone = self.find_zone(zone_id)
         cleared = set(self.progress.completed_questline_ids)
         read = set(self.progress.completed_dialog_ids)
-        talks: dict[str, list[tuple[tuple[int, int], TalkPoint]]] = {}
+        talks: dict[str, list[tuple[tuple[int, int, int], TalkPoint]]] = {}
         order: list[str] = []
 
         def ensure(name: str) -> None:
@@ -523,18 +611,32 @@ class Session(Model):
         for name in zone.people:
             ensure(name)
         for quest_index, questline in enumerate(zone.questlines):
-            voices = questline.voices() or ["Someone"]
-            status, blurb = _offer(questline, read, cleared)
-            point = TalkPoint(
-                questline_id=questline.id,
-                label=questline.title,
-                status=status,
-                blurb=blurb,
-            )
-            rank = _OFFER_RANK[status]
-            for person in voices:
+            giver = quest_giver(questline) or "Someone"
+            for person in questline.voices():
                 ensure(person)
-                talks[person].append(((rank, quest_index), point))
+            ensure(giver)
+            status, blurb = _offer(questline, read, cleared)
+            talks[giver].append(
+                (
+                    (_OFFER_RANK[status], 0, quest_index),
+                    TalkPoint(
+                        questline_id=questline.id,
+                        label=questline.title,
+                        status=status,
+                        blurb=blurb,
+                        kind="quest",
+                    ),
+                )
+            )
+            for person in questline.voices():
+                if person == giver:
+                    continue
+                talked = _lesson_talk(questline, person, read, cleared)
+                if talked is None:
+                    continue
+                talks[person].append(
+                    ((_OFFER_RANK[talked.status], 1, quest_index), talked)
+                )
         ranked: list[tuple[tuple[int, int], Encounter]] = []
         for index, name in enumerate(order):
             ordered = tuple(
@@ -653,6 +755,43 @@ def quest_log(session: Session) -> list[QuestRecord]:
 
 
 _OFFER_RANK: dict[OfferStatus, int] = {"in_progress": 0, "quest": 1, "replay": 2}
+
+
+def _lesson_talk(
+    questline: Questline, person: str, read: set[str], cleared: set[str]
+) -> TalkPoint | None:
+    """A talk point for someone who speaks a lesson but does not give the quest.
+
+    None when this quest has no lesson of theirs yet. The line under their name
+    is the lesson that is waiting, or the last one they already gave.
+    """
+
+    theirs = [
+        (index, dialog)
+        for index, dialog in enumerate(questline.dialogs)
+        if dialog.npc_name == person
+    ]
+    if not theirs:
+        return None
+    pending = [dialog for dialog in questline.dialogs if dialog.id not in read]
+    unread = [dialog for _, dialog in theirs if dialog.id not in read]
+    if questline.id in cleared or not pending or not unread:
+        status: OfferStatus = "replay"
+        blurb = theirs[-1][1].paragraphs[0]
+    elif pending[0].npc_name == person:
+        started = any(dialog.id in read for dialog in questline.dialogs)
+        status = "in_progress" if started else "quest"
+        blurb = pending[0].paragraphs[0]
+    else:
+        status = "quest"
+        blurb = unread[0].paragraphs[0]
+    return TalkPoint(
+        questline_id=questline.id,
+        label="Talk",
+        status=status,
+        blurb=blurb,
+        kind="talk",
+    )
 
 
 def _offer(

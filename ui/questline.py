@@ -252,7 +252,7 @@ class QuestlineScreen:
             ft.Text(preview, size=12, color=ON_SURFACE_VARIANT),
         ]
         if status != "Locked":
-            label = "Review" if status == "Read" else "Read"
+            label = "Review" if status == "Read" else "Talk"
 
             async def open_lesson(
                 _: ft.ControlEvent, dialog_index: int = index

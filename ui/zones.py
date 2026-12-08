@@ -326,7 +326,8 @@ class ZoneScreen:
 
     def _person(self, encounter: Encounter, *, open_ok: bool) -> ft.Control:
         primary = encounter.talks[0] if encounter.talks else None
-        active = primary is not None and primary.status == "in_progress"
+        gives = any(point.kind == "quest" for point in encounter.talks)
+        active = any(point.status == "in_progress" for point in encounter.talks)
         border = PRIMARY if active else OUTLINE_VARIANT
         if primary is None:
             mark: ft.Control = ft.Icon(
@@ -334,6 +335,22 @@ class ZoneScreen:
             )
             status, blurb = "Here", "Nothing to ask them yet."
             status_color = ON_SURFACE_VARIANT
+        elif not gives:
+            blurb = primary.blurb
+            if active:
+                mark = ft.Text(
+                    "?",
+                    size=16,
+                    weight=ft.FontWeight.W_600,
+                    color=PRIMARY,
+                )
+                status, status_color = "Talk", PRIMARY
+            else:
+                mark = ft.Icon(
+                    ft.Icons.CHAT_BUBBLE_OUTLINE, size=18, color=ON_SURFACE_VARIANT
+                )
+                status = "Replay" if primary.status == "replay" else ""
+                status_color = ON_SURFACE_VARIANT
         else:
             mark = ft.Text(
                 "?" if active else "!",
@@ -344,18 +361,7 @@ class ZoneScreen:
             status = _STATUS_LABEL.get(primary.status, "")
             blurb = primary.blurb
             status_color = PRIMARY if active else ON_SURFACE_VARIANT
-        buttons = (
-            [
-                self._talk_button(
-                    encounter.person,
-                    primary.label,
-                    open_ok=open_ok,
-                    active=active,
-                )
-            ]
-            if primary is not None
-            else []
-        )
+        buttons = self._actions(encounter, open_ok=open_ok)
         badge = ft.Container(
             width=40,
             height=40,
@@ -401,6 +407,36 @@ class ZoneScreen:
             border=ft.Border.all(1, border),
             content=ft.Column(spacing=16, controls=body),
         )
+
+    def _actions(self, encounter: Encounter, *, open_ok: bool) -> list[ft.Control]:
+        """A quest title for each quest this person gives, then one Talk
+        when they speak in a lesson of a quest they do not give.
+        """
+
+        buttons: list[ft.Control] = []
+        talked = False
+        for point in encounter.talks:
+            if point.kind == "talk":
+                if talked:
+                    continue
+                talked = True
+                label = "Talk"
+                active = any(
+                    item.kind == "talk" and item.status == "in_progress"
+                    for item in encounter.talks
+                )
+            else:
+                label = point.label
+                active = point.status == "in_progress"
+            buttons.append(
+                self._talk_button(
+                    encounter.person,
+                    label,
+                    open_ok=open_ok,
+                    active=active,
+                )
+            )
+        return buttons
 
     def _talk_button(
         self, name: str, title: str, *, open_ok: bool, active: bool

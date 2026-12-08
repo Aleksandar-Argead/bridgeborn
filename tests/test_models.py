@@ -278,6 +278,7 @@ def test_encounters_offer_one_open_quest_per_person() -> None:
     ]
     assert offers[0].talks[0].label == "useState"
     assert offers[0].talks[0].blurb == "Hold a value across renders."
+    assert offers[1].talks == ()
     assert offers[2].talks == ()
 
     session.complete_dialog("dialog-what")
@@ -299,6 +300,58 @@ def test_encounters_offer_one_open_quest_per_person() -> None:
         ("quest-state", "replay"),
     ]
     assert [item.person for item in after] == ["Ada", "Bea", "Cal"]
+
+
+def test_a_quest_stays_with_its_giver_and_lessons_with_the_speaker() -> None:
+    session = _session()
+    zone = session.world.zones[0]  # type: ignore[union-attr]
+    zone.people = ["Ada", "Bea"]
+    quest = zone.questlines[0]
+    quest.speakers = ["Ada", "Bea"]
+    quest.dialogs[1].npc_name = "Bea"
+
+    ada = next(item for item in session.encounters(zone.id) if item.person == "Ada")
+    bea = next(item for item in session.encounters(zone.id) if item.person == "Bea")
+    assert [(point.kind, point.label) for point in ada.talks] == [("quest", "useState")]
+    assert [(point.kind, point.label, point.status) for point in bea.talks] == [
+        ("talk", "Talk", "quest")
+    ]
+
+    before = npc_visit(zone, "Bea", session.progress)
+    assert before is not None
+    assert before.quests == ()
+    assert before.lessons[0].state == "locked"
+    assert before.lessons[0].index == 1
+    assert "further along" in before.greeting
+
+    session.complete_dialog("dialog-what")
+    bea = next(item for item in session.encounters(zone.id) if item.person == "Bea")
+    assert bea.talks[0].status == "in_progress"
+    assert bea.talks[0].blurb == "Call the hook at the top of the component."
+    ready = npc_visit(zone, "Bea", session.progress)
+    assert ready is not None
+    assert ready.quests == ()
+    assert ready.lessons[0].state == "ready"
+    assert ready.topics == ()
+    giver = npc_visit(zone, "Ada", session.progress)
+    assert giver is not None
+    assert [offer.questline_id for offer in giver.quests] == ["quest-state"]
+    assert giver.lessons == ()
+
+    session.complete_dialog("dialog-how")
+    done = npc_visit(zone, "Bea", session.progress)
+    assert done is not None
+    assert done.lessons[0].state == "read"
+    assert done.topics == ()
+
+    quest.dialogs[0].npc_name = "Bea"
+    quest.dialogs[1].npc_name = "Ada"
+    session.progress.completed_dialog_ids = ["dialog-what"]
+    bea = next(item for item in session.encounters(zone.id) if item.person == "Bea")
+    assert bea.talks[0].status == "replay"
+    still = npc_visit(zone, "Ada", session.progress)
+    assert still is not None
+    assert [offer.questline_id for offer in still.quests] == ["quest-state"]
 
 
 def test_portrait_comes_from_the_name_url() -> None:

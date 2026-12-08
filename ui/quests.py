@@ -45,9 +45,10 @@ def _shown(records: list[QuestRecord]) -> list[QuestRecord]:
 
 
 def _pickup_line(record: QuestRecord) -> str:
-    who = ", ".join(record.speakers)
-    if who:
-        return f"Pick up from {who} in {record.zone_name}."
+    # voices() lists the giver first. Later names only speak in the lessons.
+    giver = record.speakers[0] if record.speakers else ""
+    if giver:
+        return f"Pick up from {giver} in {record.zone_name}."
     return f"Pick up in {record.zone_name}."
 
 

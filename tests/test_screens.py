@@ -234,6 +234,7 @@ def test_quest_info_matches_the_zone_chrome() -> None:
     assert "Lessons" in texts
     assert "Lesson 1" in texts
     assert "Ready" in texts
+    assert "Talk" in texts
     assert "Lesson 2" in texts
     assert "Locked" in texts
     assert "State Warden" in texts
@@ -281,3 +282,30 @@ def test_a_quest_being_written_says_preparing() -> None:
     assert "Preparing…" in texts
     assert "Begin" not in texts
     assert "Lessons" not in texts
+
+
+def test_zone_card_shows_the_quest_only_for_its_giver() -> None:
+    session = _session()
+    assert session.world is not None
+    zone = session.world.zones[0]
+    zone.people = ["Ada", "Bea"]
+    quest = zone.questlines[0]
+    quest.speakers = ["Ada", "Bea"]
+    quest.dialogs[1].npc_name = "Bea"
+    host: Host = _Host(session)  # type: ignore[assignment]
+
+    texts = _texts(ZoneScreen(host, zone.id).build())
+    assert texts.count("useState") == 1
+    assert "Talk" in texts
+
+    bea = _texts(NpcScreen(host, zone.id, "Bea").build())
+    assert "View Quest" not in bea
+    assert "Continue Quest" not in bea
+    assert "Talk" not in bea
+    assert "Locked" in bea
+
+    session.complete_dialog("dialog-what")
+    ready = _texts(NpcScreen(host, zone.id, "Bea").build())
+    assert "Talk" in ready
+    assert "Call the hook at the top of the component." in ready
+    assert "View Quest" not in ready

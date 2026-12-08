@@ -9,6 +9,7 @@ import flet as ft
 
 from models import (
     XP_PER_LEVEL,
+    NpcLesson,
     NpcQuestOffer,
     NpcTopic,
     NpcVisit,
@@ -16,7 +17,7 @@ from models import (
     Session,
     Zone,
     npc_visit,
-    quest_speakers,
+    quest_giver,
     quest_step,
 )
 from ui.host import Host
@@ -76,6 +77,19 @@ class NpcScreen:
         if not self._owns(questline_id):
             return
         await self.host.go(self.host.play(f"/zone/{self.zone_id}/{questline_id}"))
+
+    async def open_lesson(self, questline_id: str, index: int) -> None:
+        found = self._speaks(questline_id, index)
+        if not found:
+            return
+        _, quest = found
+        progress = self.host.session.progress  # type: ignore[union-attr]
+        previous = quest.dialogs[index - 1].id if index > 0 else None
+        if previous is not None and previous not in progress.completed_dialog_ids:
+            self.host.toast("Read the previous lesson first.")
+            return
+        base = f"/zone/{self.zone_id}/{questline_id}"
+        await self.host.go(self.host.play(f"{base}/dialog/{index}"))
 
     async def continue_quest(self, questline_id: str) -> None:
         found = self._owns(questline_id)
@@ -218,8 +232,6 @@ class NpcScreen:
         )
 
     def _dealings(self, visit: NpcVisit) -> ft.Control:
-        count = len(visit.quests)
-        quest_label = "1 quest" if count == 1 else f"{count} quests"
         controls: list[ft.Control] = [
             ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -230,11 +242,12 @@ class NpcScreen:
                         weight=ft.FontWeight.W_600,
                         color=ON_SURFACE,
                     ),
-                    ft.Text(quest_label, size=12, color=SECONDARY),
+                    ft.Text(_dealings_count(visit), size=12, color=SECONDARY),
                 ],
             )
         ]
         controls.extend(self._quest_card(offer) for offer in visit.quests)
+        controls.extend(self._lesson(lesson) for lesson in visit.lessons)
         controls.extend(self._topic(topic) for topic in visit.topics)
         return ft.Container(
             padding=ft.Padding.only(left=16, right=16, bottom=24),
@@ -382,6 +395,55 @@ class NpcScreen:
             )
         return ft.Column(spacing=8, controls=controls)
 
+    def _lesson(self, lesson: NpcLesson) -> ft.Control:
+        ready = lesson.state == "ready"
+        title = f"Lesson {lesson.index + 1}"
+        lines: list[ft.Control] = [
+            ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Text(
+                        title,
+                        size=11,
+                        weight=ft.FontWeight.W_600,
+                        color=PRIMARY if ready else ON_SURFACE_VARIANT,
+                        expand=True,
+                    ),
+                    ft.Text(
+                        {"ready": "Ready", "read": "Read", "locked": "Locked"}[
+                            lesson.state
+                        ],
+                        size=11,
+                        color=PRIMARY if ready else ON_SURFACE_VARIANT,
+                    ),
+                ],
+            ),
+            ft.Text(
+                lesson.quest_title,
+                size=16,
+                weight=ft.FontWeight.W_600,
+                color=ON_SURFACE,
+            ),
+            ft.Text(lesson.preview, size=12, color=ON_SURFACE_VARIANT),
+        ]
+        if lesson.state == "ready":
+            lines.append(_action("Talk", self._talk(lesson), emphasized=True))
+        elif lesson.state == "read":
+            lines.append(_action("Review", self._talk(lesson), emphasized=False))
+        return ft.Container(
+            padding=16,
+            border_radius=12,
+            bgcolor=CONTAINER_LOW,
+            border=ft.Border.all(1, PRIMARY if ready else OUTLINE_VARIANT),
+            content=ft.Column(spacing=12, controls=lines),
+        )
+
+    def _talk(self, lesson: NpcLesson):
+        async def open_lesson() -> None:
+            await self.open_lesson(lesson.questline_id, lesson.index)
+
+        return open_lesson
+
     def _toggle(self, dialog_id: str):
         async def toggle() -> None:
             if dialog_id in self.open_topics:
@@ -426,8 +488,26 @@ class NpcScreen:
         except KeyError:
             self.host.toast("That questline is not in this world.")
             return None
-        if zone.id != self.zone_id or self.name not in quest_speakers(quest):
+        if zone.id != self.zone_id or quest_giver(quest) != self.name:
             self.host.toast("That quest is not theirs.")
+            return None
+        return zone, quest
+
+    def _speaks(self, questline_id: str, index: int) -> tuple[Zone, Questline] | None:
+        session = self.host.session
+        if session is None or session.world is None:
+            return None
+        try:
+            zone, quest = session.find_questline(questline_id)
+        except KeyError:
+            self.host.toast("That questline is not in this world.")
+            return None
+        if (
+            zone.id != self.zone_id
+            or not 0 <= index < len(quest.dialogs)
+            or quest.dialogs[index].npc_name != self.name
+        ):
+            self.host.toast("That lesson is not theirs.")
             return None
         return zone, quest
 
@@ -460,6 +540,16 @@ def _xp_track(into: int) -> ft.Control:
         clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
         content=ft.Row(spacing=2, controls=cells),
     )
+
+
+def _dealings_count(visit: NpcVisit) -> str:
+    if visit.quests:
+        count = len(visit.quests)
+        return "1 quest" if count == 1 else f"{count} quests"
+    count = len(visit.lessons)
+    if count == 1:
+        return "1 lesson"
+    return f"{count} lessons"
 
 
 def _action(label: str, on_click, *, emphasized: bool) -> ft.Control:
