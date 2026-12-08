@@ -324,3 +324,42 @@ def test_zone_card_shows_the_quest_only_for_its_giver() -> None:
     assert "View Quest" not in ada
     assert "Continue Quest" not in ada
     assert "Review" in ada
+
+
+def test_lesson_finishes_by_reading() -> None:
+    session = _session()
+    assert session.world is not None
+    zone = session.world.zones[0]
+    quest = zone.questlines[0]
+    host: Host = _Host(session)  # type: ignore[assignment]
+    screen = DialogScreen(host, zone.id, quest.id, 1)
+
+    locked = _texts(screen.build())
+    assert "Accept this quest before reading it." in locked
+    assert "Back to the quest" in locked
+    assert "Finish Reading" not in locked
+    assert "Back without saving" not in locked
+
+    session.accept_quest(quest.id)
+    reading = screen.build()
+    texts = _texts(reading)
+    assert "Finish Reading" in texts
+    assert "Back without saving" not in texts
+    assert "Mark as read" not in texts
+    assert "Lesson 2 of 2" in texts
+    assert "Ada" in texts
+    assert "Call the hook at the top of the component." in texts
+    assert "Like a variable that must be declared up front." in texts
+    assert "You will receive" in texts
+    assert "+10 XP" in texts
+    assert "useState" in texts
+    assert "0 / 100 XP" in texts
+    assert "Worlds" not in texts
+    assert _controls(reading, ft.IconButton) == []
+
+    session.complete_dialog("dialog-how")
+    again = _texts(screen.build())
+    assert "Finish Reading" in again
+    assert "You received" in again
+    assert "You will receive" not in again
+    assert "Back without saving" not in again
