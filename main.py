@@ -8,9 +8,9 @@ Navigation follows Flet's view stack: `page.route` is the source of truth,
 `page.on_route_change` rebuilds `page.views`, and `page.on_view_pop` handles
 the system back button, the AppBar back button, and browser history.
 
-Characters and progress stay in shared preferences under `bridgeborn.characters`.
-Each world is its own key. On web that store is browser local storage. On iOS
-and Android it is the app's own preferences.
+Profile, world, and progress stay in shared preferences under the key
+`bridgeborn.session`. On web that store is browser local storage. On iOS and
+Android it is the app's own preferences.
 """
 
 import logging
@@ -358,7 +358,7 @@ class Bridgeborn:
         ):
             try:
                 index = int(route.index)
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 return (
                     route.character_id,
                     route.zone_id,

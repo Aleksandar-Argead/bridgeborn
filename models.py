@@ -372,9 +372,7 @@ def _quest_status(quest: Questline, progress: Progress) -> NpcQuestStatus:
 def _beats(quest: Questline, progress: Progress) -> tuple[int, int]:
     if not quest.written() or quest.miniboss is None:
         return 0, 0
-    beat = sum(
-        dialog.id in progress.completed_dialog_ids for dialog in quest.dialogs
-    )
+    beat = sum(dialog.id in progress.completed_dialog_ids for dialog in quest.dialogs)
     if quest.miniboss.id in progress.completed_miniboss_ids:
         beat += 1
     return beat, len(quest.dialogs) + 1
@@ -692,21 +690,14 @@ class Character(Model):
     @model_validator(mode="before")
     @classmethod
     def drop_stored_avatar(cls, data: object) -> object:
-        """Older saves embedded a portrait. The image now comes from its URL."""
+        """Older saves stored a portrait. The image now comes from the name."""
 
         if isinstance(data, dict) and "avatar" in data:
             return {key: value for key, value in data.items() if key != "avatar"}
         return data
 
-    @field_validator("avatar")
-    @classmethod
-    def embedded_portrait_is_absent(cls, value: str | None) -> str | None:
-        """Keep a portrait URL. Drop an embedded image; it does not belong in the save."""
-
-        return kept_portrait(value)
-
     def portrait(self) -> str:
-        """The chosen portrait URL, or the one derived from this name."""
+        """The portrait URL derived from this name."""
 
         return portrait_url(self.name)
 
@@ -714,17 +705,6 @@ class Character(Model):
 def portrait_url(name: str) -> str:
     seed = quote(name.strip() or "hero")
     return f"https://api.dicebear.com/11.x/lorelei/png?seed={seed}"
-
-
-def kept_portrait(value: str | None) -> str | None:
-    """A portrait URL, or None when the value is blank or an embedded image."""
-
-    if value is None:
-        return None
-    stripped = value.strip()
-    if not stripped or stripped.startswith("data:"):
-        return None
-    return stripped
 
 
 class Roster(Model):

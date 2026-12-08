@@ -109,7 +109,9 @@ def test_parsed_index_and_world_objects_still_load() -> None:
     roster.characters[0].session.world = _world()
     asyncio.run(store.save(roster))
     character_id = roster.characters[0].id
-    preferences.values[CHARACTERS_KEY] = json.loads(str(preferences.values[CHARACTERS_KEY]))
+    preferences.values[CHARACTERS_KEY] = json.loads(
+        str(preferences.values[CHARACTERS_KEY])
+    )
     preferences.values[world_key(character_id)] = json.loads(
         str(preferences.values[world_key(character_id)])
     )
@@ -138,15 +140,16 @@ def test_legacy_roster_moves_its_world_to_its_own_key() -> None:
     roster = _roster()
     character = roster.characters[0]
     character.session.world = _world()
-    character.avatar = "data:image/png;base64,AAAA"
-    preferences.values[ROSTER_KEY] = roster.model_dump()
+    saved = roster.model_dump()
+    saved["characters"][0]["avatar"] = "data:image/png;base64,AAAA"
+    preferences.values[ROSTER_KEY] = saved
     store = SessionStore(preferences)  # type: ignore[arg-type]
 
     loaded = asyncio.run(store.load())
 
     assert loaded.characters[0].session.world is not None
     assert loaded.characters[0].session.world.title == "React"
-    assert loaded.characters[0].avatar is None
+    assert "avatar" not in loaded.characters[0].model_dump()
 
     asyncio.run(store.save(loaded))
     assert ROSTER_KEY not in preferences.values
@@ -161,7 +164,6 @@ def test_world_round_trip_leaves_the_list_without_it() -> None:
     store = SessionStore(preferences)  # type: ignore[arg-type]
     roster = _roster()
     roster.characters[0].session.world = _world()
-    roster.characters[0].avatar = "https://api.dicebear.com/11.x/lorelei/png?seed=Aldric"
 
     asyncio.run(store.save(roster))
     preferences.writes.clear()
@@ -173,7 +175,6 @@ def test_world_round_trip_leaves_the_list_without_it() -> None:
     assert loaded.characters[0].session.world is not None
     assert loaded.characters[0].session.world.title == "React"
     assert loaded.characters[0].session.progress.xp == 10
-    assert loaded.characters[0].avatar is not None
     preferences.writes.clear()
     asyncio.run(store.save(loaded))
     assert preferences.writes == [CHARACTERS_KEY]

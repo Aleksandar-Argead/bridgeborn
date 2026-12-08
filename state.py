@@ -5,11 +5,12 @@ own preferences. Keys are prefixed so this app's data stays apart from other
 Flet apps. Removal deletes only those keys; shared-preferences clear() would
 wipe every Flet app for this user.
 
-`bridgeborn.characters` is the list: id, name, portrait URL, profile, and
-progress, plus which character is open. Each world lives under
-`bridgeborn.world.<id>`. A missing world key means that character is not forged
-yet. The client may hand a value back as text or as the object it already
-parsed; both are the same save.
+`bridgeborn.characters` is the list: id, name, profile, and progress, plus
+which character is open. A portrait is derived from the name, not stored.
+An older `avatar` value, URL or embedded image, is ignored. Each world lives
+under `bridgeborn.world.<id>`. A missing world key means that character is not
+forged yet. The client may hand a value back as text or as the object it
+already parsed; both are the same save.
 
 Shared preferences cannot update two keys together. A world is written first,
 then the list. A character is removed from the list before their world key is
@@ -32,7 +33,7 @@ import asyncio
 from typing import Literal, TypeVar
 
 import flet as ft
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from models import (
     Character,
@@ -42,7 +43,6 @@ from models import (
     Roster,
     Session,
     World,
-    kept_portrait,
 )
 
 ModelT = TypeVar("ModelT", bound=Model)
@@ -64,7 +64,15 @@ class StoredCharacter(Model):
     name: str = Field(min_length=1)
     profile: PlayerProfile
     progress: Progress = Field(default_factory=Progress)
-    avatar: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_stored_avatar(cls, data: object) -> object:
+        """Older lists stored a portrait. The image now comes from the name."""
+
+        if isinstance(data, dict) and "avatar" in data:
+            return {key: value for key, value in data.items() if key != "avatar"}
+        return data
 
 
 class CharacterIndex(Model):
@@ -188,7 +196,6 @@ class SessionStore:
                 Character(
                     id=stored.id,
                     name=stored.name,
-                    avatar=stored.avatar,
                     session=Session(
                         profile=stored.profile,
                         progress=stored.progress,
@@ -261,7 +268,6 @@ def _index(roster: Roster) -> CharacterIndex:
                 name=character.name,
                 profile=character.session.profile,
                 progress=character.session.progress,
-                avatar=kept_portrait(character.avatar),
             )
             for character in roster.characters
         ],
