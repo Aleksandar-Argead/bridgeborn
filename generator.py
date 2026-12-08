@@ -28,6 +28,7 @@ from typing import TypeVar
 from pydantic import Field, ValidationError
 
 from models import (
+    DialogBlock,
     Miniboss,
     Model,
     MultipleChoiceGame,
@@ -224,7 +225,7 @@ class WrittenGame(Model):
 class WrittenDialog(Model):
     id: str = Field(min_length=1)
     npc_name: str = Field(min_length=1)
-    paragraphs: list[str] = Field(min_length=1, max_length=4)
+    paragraphs: list[DialogBlock] = Field(min_length=1, max_length=6)
     familiarity_anchor: str = ""
 
     def as_dialog(self, quest_id: str) -> TeachingDialog:
@@ -337,9 +338,17 @@ async def generate_quest(
         "quest",
         (
             "Write one teaching quest. Two or three dialogs, then one miniboss. "
-            "Each dialog is one to three short paragraphs from one speaker, plus a "
-            "familiarity_anchor: one sentence that ties the new idea to a skill the "
-            "player already has. Use an empty string when there is no honest anchor. "
+            "Each dialog is two to six blocks from one speaker, in reading order. "
+            "A block with an empty language is one or two short sentences. "
+            "A block with a language is a code block: language is a short tag such "
+            "as python, go, ts, or sql, and text is only the code, at most twelve "
+            "lines, with no backticks and no sentence around it. The first block is "
+            "prose. When the lesson is syntax, an API, or a command, include one "
+            "code block and explain it in the prose around it. Do not put code "
+            "inside a prose block. "
+            "familiarity_anchor is one sentence that ties the new idea to a skill "
+            "the player already has. Use an empty string when there is no honest "
+            "anchor. "
             "npc_name must be copied from the allowed speakers. Do not invent people. "
             "The miniboss is one multiple-choice question with three or four choices. "
             "correct_choice_id must be one of those choice ids. Teach the goal, using "

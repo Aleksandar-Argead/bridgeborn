@@ -18,6 +18,7 @@ from models import (
     quest_in_log,
 )
 from ui.host import Host
+from ui.reading import lesson_block
 from ui.theme import (
     CONTAINER,
     CONTAINER_HIGH,
@@ -168,10 +169,7 @@ class DialogScreen:
                     color=ON_SURFACE_VARIANT,
                 )
             )
-        lines.extend(
-            ft.Text(paragraph, size=16, selectable=True, color=ON_SURFACE)
-            for paragraph in dialog.paragraphs
-        )
+        lines.extend(lesson_block(block) for block in dialog.paragraphs)
         lines.append(self._reward(already_read))
         return ft.Container(
             padding=16,

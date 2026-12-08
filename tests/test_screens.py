@@ -1,7 +1,7 @@
 import flet as ft
 
 from generator import GenerationError
-from models import PlayerProfile, Questline, Roster, Session
+from models import DialogBlock, PlayerProfile, Questline, Roster, Session, TeachingDialog
 from tests.test_models import _session
 from ui.dialog import DialogScreen
 from ui.forge import ForgeScreen
@@ -12,7 +12,7 @@ from ui.onboarding import CharacterScreen, DomainScreen, GoalScreen, StackScreen
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
 from ui.start import StartScreen
-from ui.world import build_world
+from ui.world import MONO, build_world
 from ui.zones import ZoneScreen, ZonesScreen
 
 
@@ -363,3 +363,43 @@ def test_lesson_finishes_by_reading() -> None:
     assert "You received" in again
     assert "You will receive" not in again
     assert "Back without saving" not in again
+
+
+def test_a_lesson_draws_code_apart_from_the_sentence() -> None:
+    session = _session()
+    assert session.world is not None
+    zone = session.world.zones[0]
+    quest = zone.questlines[0]
+    quest.dialogs[1] = TeachingDialog(
+        id="dialog-how",
+        npc_name="Ada",
+        familiarity_anchor="Like a variable that must be declared up front.",
+        paragraphs=[
+            "Call the hook at the top of the component.",
+            DialogBlock(language="tsx", text="const [n, setN] = useState(0);"),
+        ],
+    )
+    host: Host = _Host(session)  # type: ignore[assignment]
+
+    quest_texts = _texts(QuestlineScreen(host, zone.id, quest.id).build())
+    assert "Call the hook at the top of the component." in quest_texts
+    assert "const [n, setN] = useState(0);" not in quest_texts
+
+    session.accept_quest(quest.id)
+    reading = DialogScreen(host, zone.id, quest.id, 1).build()
+    texts = _texts(reading)
+    assert "const [n, setN] = useState(0);" in texts
+    assert "tsx" in texts
+    code = [
+        item
+        for item in _controls(reading, ft.Text)
+        if getattr(item, "value", None) == "const [n, setN] = useState(0);"
+    ]
+    prose = [
+        item
+        for item in _controls(reading, ft.Text)
+        if getattr(item, "value", None) == "Call the hook at the top of the component."
+    ]
+    assert len(code) == 1
+    assert code[0].font_family == MONO
+    assert prose[0].font_family != MONO

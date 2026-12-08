@@ -5,7 +5,9 @@ and a new level every 100 XP. A zone can be entered only when the player's
 level sits inside that zone's range.
 """
 
+import re
 import secrets
+import textwrap
 from dataclasses import dataclass
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -52,11 +54,74 @@ class MultipleChoiceGame(MiniGameBase):
 
 MiniGame = Annotated[MultipleChoiceGame, Field(discriminator="kind")]
 
+_LANGUAGE = re.compile(r"^[a-z0-9#+.-]{1,32}$")
+_FENCE = re.compile(
+    r"^```[ \t]*([a-zA-Z0-9#+.-]*)[ \t]*\r?\n(.*?)\r?\n?```[ \t]*$",
+    re.DOTALL,
+)
+
+
+def _code_text(text: str) -> str:
+    """Drop the shared indent and any blank edges. Internal lines stay."""
+
+    return textwrap.dedent(text.replace("\t", "    ")).strip("\n")
+
+
+def _block_parts(text: str, language: str) -> tuple[str, str]:
+    language = language.strip().lower().replace(" ", "")
+    fenced = _FENCE.fullmatch(text.strip())
+    if fenced is not None:
+        tagged = fenced.group(1).strip().lower().replace(" ", "")
+        if language or tagged:
+            language = language or tagged
+            text = fenced.group(2)
+    if language and _LANGUAGE.fullmatch(language) is None:
+        raise ValueError("language must be a short tag such as python or ts")
+    cleaned = _code_text(text) if language else text.strip()
+    if not cleaned:
+        raise ValueError("a lesson block cannot be blank")
+    return cleaned, language
+
+
+class DialogBlock(Model):
+    """One piece of a lesson, in reading order.
+
+    An empty language is prose. Any other language is a code sample, and
+    `text` is only the code. A paragraph that is nothing but a fenced block
+    is read as code, so a saved sentence stays a sentence.
+    """
+
+    text: str = Field(min_length=1)
+    language: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def plain_paragraph_is_prose(cls, data: object) -> object:
+        if isinstance(data, str):
+            return {"text": data, "language": ""}
+        if isinstance(data, BaseModel):
+            dumped = data.model_dump()
+            text = dumped.get("text", "")
+            language = dumped.get("language", "")
+            if isinstance(text, str) and isinstance(language, str):
+                return {"text": text, "language": language}
+        return data
+
+    @model_validator(mode="after")
+    def normalize(self) -> Self:
+        self.text, self.language = _block_parts(self.text, self.language)
+        return self
+
 
 class TeachingDialog(Model):
+    """One lesson. `paragraphs` runs in reading order, prose and code mixed.
+
+    A lesson saved before code blocks is a list of strings. Those load as prose.
+    """
+
     id: str = Field(min_length=1)
     npc_name: str = Field(min_length=1)
-    paragraphs: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+    paragraphs: list[DialogBlock] = Field(min_length=1)
     familiarity_anchor: str | None = None
 
     @field_validator("familiarity_anchor")
@@ -66,6 +131,14 @@ class TeachingDialog(Model):
             return None
         stripped = value.strip()
         return stripped or None
+
+    def lead(self) -> str:
+        """The first sentence. A code sample is not a preview."""
+
+        for block in self.paragraphs:
+            if not block.language:
+                return block.text
+        return self.paragraphs[0].text
 
 
 class Miniboss(Model):
@@ -261,7 +334,7 @@ class NpcTopic:
 
     dialog_id: str
     prompt: str
-    answer: str
+    blocks: tuple[DialogBlock, ...]
 
 
 LessonState = Literal["ready", "read", "locked"]
@@ -530,7 +603,7 @@ def _lessons(zone: Zone, name: str, progress: Progress) -> list[NpcLesson]:
                     questline_id=quest.id,
                     index=index,
                     quest_title=quest.title,
-                    preview=dialog.paragraphs[0],
+                    preview=dialog.lead(),
                     state=state,
                 )
             )
@@ -552,15 +625,15 @@ def _topics(zone: Zone, name: str, progress: Progress) -> list[NpcTopic]:
             else:
                 number = quest.dialogs.index(dialog) + 1
                 prompt = f"Ask: {quest.title}, lesson {number}"
-            parts: list[str] = []
+            blocks: list[DialogBlock] = []
             if dialog.familiarity_anchor:
-                parts.append(dialog.familiarity_anchor)
-            parts.extend(dialog.paragraphs)
+                blocks.append(DialogBlock(text=dialog.familiarity_anchor))
+            blocks.extend(dialog.paragraphs)
             topics.append(
                 NpcTopic(
                     dialog_id=dialog.id,
                     prompt=prompt,
-                    answer="\n\n".join(parts),
+                    blocks=tuple(blocks),
                 )
             )
     return topics
@@ -826,14 +899,14 @@ def _lesson_talk(
     unread = [dialog for _, dialog in theirs if dialog.id not in read]
     if questline.id in cleared or not pending or not unread:
         status: OfferStatus = "replay"
-        blurb = theirs[-1][1].paragraphs[0]
+        blurb = theirs[-1][1].lead()
     elif pending[0].npc_name == person:
         started = any(dialog.id in read for dialog in questline.dialogs)
         status = "in_progress" if started else "quest"
-        blurb = pending[0].paragraphs[0]
+        blurb = pending[0].lead()
     else:
         status = "quest"
-        blurb = unread[0].paragraphs[0]
+        blurb = unread[0].lead()
     return TalkPoint(
         questline_id=questline.id,
         label="Talk",
@@ -863,7 +936,7 @@ def _offer(
         return "in_progress", boss.intro
     if len(pending) == len(questline.dialogs):
         return "quest", questline.summary
-    return "in_progress", pending[0].paragraphs[0]
+    return "in_progress", pending[0].lead()
 
 
 def parse_skill_list(raw: str) -> list[str]:

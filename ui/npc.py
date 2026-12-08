@@ -22,6 +22,7 @@ from models import (
     quest_step,
 )
 from ui.host import Host
+from ui.reading import lesson_block
 from ui.theme import (
     CONTAINER,
     CONTAINER_HIGH,
@@ -406,11 +407,9 @@ class NpcScreen:
                     border_radius=12,
                     bgcolor=CONTAINER,
                     border=ft.Border.all(1, OUTLINE_VARIANT),
-                    content=ft.Text(
-                        topic.answer,
-                        size=12,
-                        color=ON_SURFACE_VARIANT,
-                        selectable=True,
+                    content=ft.Column(
+                        spacing=12,
+                        controls=[lesson_block(block) for block in topic.blocks],
                     ),
                 )
             )

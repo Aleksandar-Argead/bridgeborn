@@ -169,7 +169,7 @@ class QuestlineScreen:
             else:
                 status = "Locked"
             lessons.append(
-                self._lesson(index - 1, dialog.npc_name, dialog.paragraphs[0], status)
+                self._lesson(index - 1, dialog.npc_name, dialog.lead(), status)
             )
             previous_done = done
 

@@ -5,12 +5,13 @@ from models import (
     DIALOG_XP,
     MINIBOSS_XP,
     XP_PER_LEVEL,
+    Character,
     Choice,
+    DialogBlock,
     Miniboss,
     MultipleChoiceGame,
     PlayerProfile,
     ProgressionError,
-    Character,
     Questline,
     Session,
     TeachingDialog,
@@ -165,6 +166,51 @@ def test_blank_familiarity_anchor_is_dropped() -> None:
         familiarity_anchor="   ",
     )
     assert dialog.familiarity_anchor is None
+
+
+def test_a_fenced_paragraph_is_a_code_block() -> None:
+    dialog = TeachingDialog.model_validate(
+        {
+            "id": "dialog-code",
+            "npc_name": "Ada",
+            "paragraphs": [
+                "State is the memory between renders.",
+                "```tsx\nconst [n, setN] = useState(0);\n```",
+                {"text": "\n    count := 1\n", "language": " Go "},
+            ],
+        }
+    )
+
+    assert dialog.paragraphs[0].language == ""
+    assert dialog.paragraphs[1].language == "tsx"
+    assert dialog.paragraphs[1].text == "const [n, setN] = useState(0);"
+    assert dialog.paragraphs[2].language == "go"
+    assert dialog.paragraphs[2].text == "count := 1"
+    assert TeachingDialog.model_validate_json(dialog.model_dump_json()) == dialog
+
+
+def test_a_preview_uses_the_sentence_not_the_code() -> None:
+    dialog = TeachingDialog(
+        id="dialog-lead",
+        npc_name="Ada",
+        paragraphs=[
+            DialogBlock(language="py", text="\tdef ping():\n\t\treturn 1\n"),
+            "Then read it back.",
+        ],
+    )
+
+    assert dialog.paragraphs[0].text == "def ping():\n    return 1"
+    assert dialog.lead() == "Then read it back."
+
+
+def test_a_language_tag_must_be_short() -> None:
+    with pytest.raises(ValidationError, match="short tag"):
+        DialogBlock(language="not a language!", text="x = 1")
+
+
+def test_a_blank_code_block_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="blank"):
+        DialogBlock(language="py", text="\n\n")
 
 
 def test_reading_waits_until_the_quest_is_accepted() -> None:

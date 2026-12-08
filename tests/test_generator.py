@@ -97,6 +97,7 @@ def test_outline_and_quest_keep_the_forged_names(
 ) -> None:
     monkeypatch.setenv("XAI_API_KEY", "secret-value")
     monkeypatch.setattr("generator._load_env_file", lambda: None)
+    captured: dict[str, object] = {}
 
     def post(_: str, body: dict[str, object]) -> dict[str, object]:
         text = body["text"]
@@ -104,6 +105,7 @@ def test_outline_and_quest_keep_the_forged_names(
         name = text["format"]["name"]
         if name == "world_outline":
             return _answer(_outline_payload())
+        captured["quest"] = body
         return _answer(_quest_payload())
 
     monkeypatch.setattr("generator._post", post)
@@ -134,6 +136,14 @@ def test_outline_and_quest_keep_the_forged_names(
     assert written.dialogs[0].id.startswith("q-1-")
     assert written.miniboss is not None
     assert written.miniboss.games[0].kind == "multiple_choice"
+    assert written.dialogs[0].paragraphs[0].language == ""
+    assert written.dialogs[0].lead() == "Hooks remember a value between renders."
+    code = written.dialogs[1].paragraphs[1]
+    assert code.language == "tsx"
+    assert code.text == "const [n, setN] = useState(0);"
+    quest_body = captured["quest"]
+    assert isinstance(quest_body, dict)
+    assert "code block" in quest_body["instructions"]
 
 
 def test_generation_logs_steps_and_keeps_the_key_out(
@@ -239,7 +249,14 @@ def _quest_payload() -> dict[str, object]:
                 "id": "try",
                 "npc_name": "Mira",
                 "paragraphs": [
-                    "A setter replaces the value and asks for a new render."
+                    {
+                        "text": "A setter replaces the value and asks for a new render.",
+                        "language": "",
+                    },
+                    {
+                        "text": "const [n, setN] = useState(0);",
+                        "language": "TSX",
+                    },
                 ],
                 "familiarity_anchor": "",
             },
@@ -287,6 +304,13 @@ def test_outline_schema_keeps_fields_named_title_and_description() -> None:
     assert "title" in quest
     dialog = _strict_schema(WrittenQuest)["properties"]["dialogs"]["items"]
     assert "default" not in dialog["properties"]["familiarity_anchor"]
+    paragraphs = dialog["properties"]["paragraphs"]
+    assert paragraphs["maxItems"] == 6
+    block = paragraphs["items"]
+    assert set(block["properties"]) == {"text", "language"}
+    assert "oneOf" not in block
+    assert "anyOf" not in block
+    assert "default" not in block["properties"]["language"]
 
 
 def test_an_unnamed_quest_is_valid_without_lessons() -> None:
