@@ -1,4 +1,4 @@
-from models import PlayerProfile, Roster, Session
+from models import PlayerProfile, Questline, Roster, Session
 from tests.test_models import _session
 from ui.dialog import DialogScreen
 from ui.forge import ForgeScreen
@@ -187,3 +187,45 @@ def test_screens_build_without_a_page() -> None:
     assert "In progress" in texts
     assert "Beat 1 of 3 · 50 XP left" in texts
     assert "10 XP earned" in texts
+
+
+def test_quest_info_matches_the_zone_chrome() -> None:
+    session = _session()
+    assert session.world is not None
+    zone = session.world.zones[0]
+    quest = zone.questlines[0]
+    host: Host = _Host(session)  # type: ignore[assignment]
+    texts = _texts(QuestlineScreen(host, zone.id, quest.id).build())
+    assert "useState" in texts
+    assert "Hold a value across renders." in texts
+    assert "With Ada" in texts
+    assert "Lessons" in texts
+    assert "Lesson 1" in texts
+    assert "Ready" in texts
+    assert "Lesson 2" in texts
+    assert "Locked" in texts
+    assert "State Warden" in texts
+    assert "Beat 0 of 3 · 60 XP left" in texts
+    assert "0 / 100 XP" in texts
+    assert "Worlds" in texts
+    assert "Quests" in texts
+    assert "Hero" in texts
+
+
+def test_unnamed_quest_info_offers_to_write_it() -> None:
+    session = _session()
+    assert session.world is not None
+    zone = session.world.zones[0]
+    zone.questlines[0] = Questline(
+        id="quest-later",
+        title="useEffect",
+        summary="Run after render.",
+        speakers=["Ada"],
+    )
+    host: Host = _Host(session)  # type: ignore[assignment]
+    texts = _texts(QuestlineScreen(host, zone.id, "quest-later").build())
+    assert "useEffect" in texts
+    assert "Run after render." in texts
+    assert "Begin" in texts
+    assert "Write this quest" not in texts
+    assert "Lessons" not in texts

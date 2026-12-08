@@ -237,6 +237,7 @@ def test_questline_loop_grants_xp_once_and_reloads() -> None:
     assert isinstance(app.screen, NpcScreen)
     asyncio.run(app.screen.open_quest("quest-state"))
     assert isinstance(app.screen, QuestlineScreen)
+    assert app.page.views[-1].appbar is None
     asyncio.run(app.screen.open_dialog(1))
     assert app.page.dialogs[-1].content == "Read the previous lesson first."  # type: ignore[attr-defined]
     assert isinstance(app.screen, QuestlineScreen)

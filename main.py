@@ -429,7 +429,9 @@ class Bridgeborn:
         zoning = isinstance(screen, ZoneScreen)
         mapped = (
             forging
-            or isinstance(screen, (ZonesScreen, QuestsScreen, StartScreen))
+            or isinstance(
+                screen, (ZonesScreen, QuestsScreen, StartScreen, QuestlineScreen)
+            )
             or zoning
         )
         own_chrome = (
