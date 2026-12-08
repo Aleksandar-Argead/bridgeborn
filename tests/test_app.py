@@ -170,15 +170,15 @@ def test_hero_settings_save_keeps_the_world() -> None:
         f"/characters/{character_id}",
         f"/characters/{character_id}/profile",
     ]
-    message = asyncio.run(
-        app.screen.save_profile("Ada", "Go, Rust", "services", "learn Flet")
-    )
+    message = asyncio.run(app.screen.save_profile("Ada"))
     assert message is None
     assert app.page.route == f"/characters/{character_id}/profile"
     assert app.roster.active() is not None
     assert app.roster.active().name == "Ada"  # type: ignore[union-attr]
     assert app.session is not None
-    assert app.session.profile.skills == ["Go", "Rust"]
+    assert app.session.profile.skills == ["TypeScript"]
+    assert app.session.profile.domain == "frontend web"
+    assert app.session.profile.goal == "learn React"
     assert app.session.world is not None
 
 

@@ -1,3 +1,5 @@
+import flet as ft
+
 from models import PlayerProfile, Questline, Roster, Session
 from tests.test_models import _session
 from ui.dialog import DialogScreen
@@ -75,6 +77,18 @@ def _texts(control: object) -> list[str]:
     return found
 
 
+def _controls(control: object, kind: type) -> list[object]:
+    found: list[object] = []
+    if isinstance(control, kind):
+        found.append(control)
+    content = getattr(control, "content", None)
+    if content is not None and content is not control:
+        found.extend(_controls(content, kind))
+    for child in getattr(control, "controls", None) or []:
+        found.extend(_controls(child, kind))
+    return found
+
+
 async def _noop() -> None:
     return None
 
@@ -132,7 +146,9 @@ def test_world_map_offers_entry_only_inside_the_level_band() -> None:
 
 def test_character_settings_lists_the_open_profile() -> None:
     screen = StartScreen(_Host(_session()))  # type: ignore[arg-type]
-    texts = _texts(screen.build())
+    built = screen.build()
+    texts = _texts(built)
+    fields = _controls(built, ft.TextField)
     assert "HERO PROFILE" in texts
     assert "Character Settings" in texts
     assert "TypeScript" in texts
@@ -141,6 +157,7 @@ def test_character_settings_lists_the_open_profile() -> None:
     assert "Save Changes" in texts
     assert "Switch Character" in texts
     assert "Hero" in texts
+    assert [field.value for field in fields] == ["TypeScript"]
 
 
 def test_screens_build_without_a_page() -> None:

@@ -1,15 +1,15 @@
 """Character settings. The Hero tab.
 
-Name, skills, domain, and goal belong to the open character. The portrait is
-loaded from a DiceBear URL, not stored on the character. Saving updates the
-profile and leaves the world alone. Switching characters leaves this screen
-for the roster.
+Name belongs to the open character and can change. Skills, domain, and goal
+are fixed after onboarding, because the world was forged from them. The
+portrait is loaded from a DiceBear URL, not stored on the character. Saving
+updates the name and leaves the profile and the world alone. Switching
+characters leaves this screen for the roster.
 """
 
 import flet as ft
-from pydantic import ValidationError
 
-from models import PlayerProfile, parse_skill_list, portrait_url
+from models import portrait_url
 from ui.host import Host
 from ui.theme import (
     CONTAINER,
@@ -39,7 +39,7 @@ class StartScreen:
         self.preview = ft.Image(src="", width=64, height=64, fit=ft.BoxFit.COVER)
         self.choices: list[ft.Container] = []
         self.status = ft.Text(
-            "Changes update your active session.",
+            "Only the name is saved. Skills, domain, and goal stay fixed.",
             size=12,
             color=ON_SURFACE_VARIANT,
             text_align=ft.TextAlign.CENTER,
@@ -52,17 +52,15 @@ class StartScreen:
         shown = self.picked or current
         self.preview.src = shown
         name = self._input(character.name if character else "", multiline=False)
-        domain = self._input(profile.domain if profile else "")
-        skills = self._input(", ".join(profile.skills) if profile else "")
-        goal = self._input(profile.goal if profile else "")
+        domain = profile.domain if profile else ""
+        skills = ", ".join(profile.skills) if profile else ""
+        goal = profile.goal if profile else ""
         if self.load_error:
             self.status.value = self.load_error
             self.status.color = ERROR
 
         async def save(_: ft.ControlEvent) -> None:
-            message = await self.save_profile(
-                name.value or "", skills.value or "", domain.value or "", goal.value or ""
-            )
+            message = await self.save_profile(name.value or "")
             self._set_status(
                 message or "Character profile updated.",
                 color=ERROR if message else SECONDARY,
@@ -91,24 +89,14 @@ class StartScreen:
             ],
         )
 
-    async def save_profile(
-        self, name_raw: str, skills_raw: str, domain: str, goal: str
-    ) -> str | None:
+    async def save_profile(self, name_raw: str) -> str | None:
         name = name_raw.strip()
-        skills = parse_skill_list(skills_raw)
-        domain = domain.strip()
-        goal = goal.strip()
-        if not name or not skills or not domain or not goal:
-            return "Name the character, then enter a skill, a domain, and a goal."
-        try:
-            profile = PlayerProfile(skills=skills, domain=domain, goal=goal)
-        except ValidationError:
-            return "That profile is missing something. Check the fields."
+        if not name:
+            return "Name the character."
         character = self.host.roster.active()
         if self.host.session is None or character is None:
             return "That character is no longer on this device."
         character.name = name
-        self.host.session.profile = profile
         if not await self.host.save_session():
             return "This device did not save the character."
         self.load_error = None
@@ -207,13 +195,11 @@ class StartScreen:
             content=ft.Image(src=url, width=32, height=32, fit=ft.BoxFit.COVER),
         )
 
-    def _path(
-        self, domain: ft.TextField, skills: ft.TextField, goal: ft.TextField
-    ) -> ft.Control:
+    def _path(self, domain: str, skills: str, goal: str) -> ft.Control:
         return self._card(
-            self._labeled("Current Domain", domain),
-            self._labeled("Current Skills", skills),
-            self._labeled("Target Goal", goal),
+            self._fixed("Current Domain", domain),
+            self._fixed("Current Skills", skills),
+            self._fixed("Target Goal", goal),
         )
 
     def _actions(self, save: Click) -> ft.Control:
@@ -288,6 +274,15 @@ class StartScreen:
             controls=[
                 ft.Text(label, size=12, weight=ft.FontWeight.W_600, color=PRIMARY),
                 field,
+            ],
+        )
+
+    def _fixed(self, label: str, value: str) -> ft.Control:
+        return ft.Column(
+            spacing=4,
+            controls=[
+                ft.Text(label, size=12, weight=ft.FontWeight.W_600, color=PRIMARY),
+                ft.Text(value or "-", size=14, color=ON_SURFACE),
             ],
         )
 
