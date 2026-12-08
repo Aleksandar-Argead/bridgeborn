@@ -115,6 +115,31 @@ class QuestPreload:
             return current
         return await self._task(character_id, quest_id)
 
+    async def abandon(self, character_id: str) -> None:
+        """Cancel this character's lesson writes and forget that a wave started.
+
+        A regeneration calls this before it replaces quests, then starts preload
+        again. Waiting out the cancelled tasks keeps a late save from landing on
+        the world that is about to change.
+        """
+
+        self._started.pop(character_id, None)
+        for key in [key for key in self._errors if key[0] == character_id]:
+            del self._errors[key]
+        waves = [
+            task
+            for task in self._waves
+            if task.get_name().endswith(f"-{character_id}")
+        ]
+        quests = [task for key, task in self._tasks.items() if key[0] == character_id]
+        pending = [task for task in (*waves, *quests) if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        for key in [key for key in self._tasks if key[0] == character_id]:
+            del self._tasks[key]
+
     async def idle(self) -> None:
         """Wait until the waves and writes already started have finished."""
 

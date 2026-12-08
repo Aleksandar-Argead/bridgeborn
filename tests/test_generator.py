@@ -16,6 +16,7 @@ from generator import (
     generate_outline,
     generate_quest,
     generate_world,
+    generate_zone_quests,
     map_outline,
 )
 from models import PlayerProfile, Questline, Zone
@@ -311,6 +312,88 @@ def test_outline_schema_keeps_fields_named_title_and_description() -> None:
     assert "oneOf" not in block
     assert "anyOf" not in block
     assert "default" not in block["properties"]["language"]
+
+
+def test_zone_quests_keep_the_cast_and_refuse_strangers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        text = body["text"]
+        assert isinstance(text, dict)
+        assert text["format"]["name"] == "zone_quests"
+        return _answer(
+            {
+                "questlines": [
+                    {
+                        "id": "new",
+                        "title": "Ledgers",
+                        "summary": "Write one down.",
+                        "speakers": ["Mira", "Nobody"],
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("generator._post", post)
+    zone = Zone(
+        id="zone-1",
+        name="The archive",
+        description="A room of ledgers.",
+        min_level=1,
+        max_level=2,
+        people=["Mira", "Calder"],
+        questlines=[
+            Questline(id="q-1", title="Old", summary="Named.", speakers=["Mira"])
+        ],
+    )
+    quests = asyncio.run(generate_zone_quests(_profile(), zone))
+
+    assert len(quests) == 1
+    assert quests[0].id == "zone-1-new"
+    assert quests[0].title == "Ledgers"
+    assert quests[0].speakers == ["Mira"]
+    assert quests[0].written() is False
+
+
+def test_zone_quests_need_someone_on_the_cast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+
+    def post(_: str, _body: dict[str, object]) -> dict[str, object]:
+        return _answer(
+            {
+                "questlines": [
+                    {
+                        "id": "new",
+                        "title": "Ledgers",
+                        "summary": "Write one down.",
+                        "speakers": ["Nobody"],
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("generator._post", post)
+    zone = Zone(
+        id="zone-1",
+        name="The archive",
+        description="A room of ledgers.",
+        min_level=1,
+        max_level=2,
+        people=["Mira"],
+        questlines=[
+            Questline(id="q-1", title="Old", summary="Named.", speakers=["Mira"])
+        ],
+    )
+    with pytest.raises(GenerationError, match="nobody"):
+        asyncio.run(generate_zone_quests(_profile(), zone))
+
+    empty = zone.model_copy(update={"people": []})
+    with pytest.raises(GenerationError, match="nobody to give"):
+        asyncio.run(generate_zone_quests(_profile(), empty))
 
 
 def test_an_unnamed_quest_is_valid_without_lessons() -> None:

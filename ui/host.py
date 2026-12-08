@@ -88,6 +88,9 @@ class Host(Protocol):
     def consider_preload(self) -> None:
         """Start any quest writes this character should have in flight."""
 
+    async def abandon_quest_writes(self) -> None:
+        """Stop this character's lesson writes so a regeneration can replace them."""
+
     def confirm_delete(self, character_id: str) -> None:
         """Ask before deleting one character. The others stay."""
 

@@ -278,6 +278,43 @@ def test_a_failed_write_can_be_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(run())
 
 
+def test_abandon_cancels_a_write_so_it_can_start_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    gate = asyncio.Event()
+    started = asyncio.Event()
+
+    async def hold(
+        _profile: PlayerProfile, _zone: Zone, quest: Questline
+    ) -> Questline:
+        calls.append(quest.id)
+        if quest.id == "q1" and calls.count("q1") == 1:
+            started.set()
+            await gate.wait()
+        return _written(quest)
+
+    monkeypatch.setattr("preload.generate_quest", hold)
+
+    async def run() -> None:
+        host, preload = _preload()
+        session = host.roster.active().session  # type: ignore[union-attr]
+        preload.consider(host.character_id, session)
+        await started.wait()
+        await preload.abandon(host.character_id)
+        _, quest = session.find_questline("q1")
+        assert quest.written() is False
+        assert calls == ["q1"]
+        gate.set()
+        preload.consider(host.character_id, session)
+        await preload.idle()
+        _, quest = session.find_questline("q1")
+        assert quest.written() is True
+        assert calls == ["q1", "q1", "q2"]
+
+    asyncio.run(run())
+
+
 def test_a_refused_save_puts_the_named_quest_back() -> None:
     async def run() -> None:
         app, preferences = _app()

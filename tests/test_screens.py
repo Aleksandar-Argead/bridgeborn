@@ -27,6 +27,10 @@ class _Host:
         self.toasts: list[str] = []
         self.writing: set[str] = set()
         self.write_error: str | None = None
+        self.abandoned = 0
+        self.considered = 0
+        self.saved = True
+        self.page = None
 
     def play(self, suffix: str) -> str:
         character = self.roster.active()
@@ -58,7 +62,7 @@ class _Host:
         self.toasts.append(message)
 
     async def save_session(self) -> bool:
-        return True
+        return self.saved
 
     def quest_is_writing(self, questline_id: str) -> bool:
         return questline_id in self.writing
@@ -70,7 +74,10 @@ class _Host:
         raise GenerationError("This test host does not write quests.")
 
     def consider_preload(self) -> None:
-        return None
+        self.considered += 1
+
+    async def abandon_quest_writes(self) -> None:
+        self.abandoned += 1
 
     def confirm_delete(self, character_id: str) -> None:
         return None

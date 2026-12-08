@@ -320,6 +320,54 @@ def _log_outline(outline: WorldOutline) -> None:
     log.info("named world %r: %s", outline.title, zones)
 
 
+class ZoneQuestList(Model):
+    """Quest titles for one zone that already exists. No dialogs."""
+
+    questlines: list[QuestStub] = Field(min_length=1, max_length=3)
+
+
+async def generate_zone_quests(profile: PlayerProfile, zone: Zone) -> list[Questline]:
+    """Name this zone's quests again. People and the zone itself stay."""
+
+    cast = tuple(zone.people)
+    if not cast:
+        raise GenerationError(f"{zone.name} has nobody to give its quests.")
+    log.info("naming quests in %s", zone.name)
+    result = await _complete(
+        ZoneQuestList,
+        "zone_quests",
+        (
+            "Name one to three quests for this one zone. A quest is a title, a "
+            "one-sentence summary of what it teaches, and the people the player "
+            "will talk to. Do not write dialogs. Ids are short unique slugs. "
+            "speakers must be copied from the allowed list. Do not invent people."
+        ),
+        (
+            f"Player knows {', '.join(profile.skills)} in {profile.domain}.\n"
+            f"Goal: {profile.goal}.\n"
+            f"Zone: {zone.name}. {zone.description}\n"
+            f"Allowed speakers: {', '.join(cast)}."
+        ),
+    )
+    try:
+        quests = [
+            Questline(
+                id=_scoped_id(zone.id, quest.id),
+                title=quest.title,
+                summary=quest.summary,
+                speakers=_cast_speakers(quest.speakers, cast, quest.title),
+            )
+            for quest in result.questlines
+        ]
+    except GenerationError:
+        log.error("quests for %s named nobody on its cast", zone.name)
+        raise
+    if len({quest.id for quest in quests}) != len(quests):
+        raise GenerationError(f"{zone.name} named two quests with the same id.")
+    log.info("named %s quests in %s", len(quests), zone.name)
+    return quests
+
+
 async def generate_quest(
     profile: PlayerProfile, zone: Zone, questline: Questline
 ) -> Questline:

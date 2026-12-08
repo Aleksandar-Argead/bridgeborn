@@ -39,6 +39,7 @@ def build_world(
     on_open_zone: OpenZone,
     on_hero: Action,
     on_quests: Action,
+    on_regenerate: Action | None = None,
 ) -> ft.Control:
     """World map matching the mobile layout: header, zone cards, bottom nav.
 
@@ -80,6 +81,15 @@ def build_world(
                 ],
             )
         )
+        if on_regenerate is not None:
+            main_controls.append(
+                _wide_button(
+                    "Debug: regenerate",
+                    bind(on_regenerate),
+                    emphasized=False,
+                    disabled=generating,
+                )
+            )
 
     return ft.Column(
         expand=True,

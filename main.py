@@ -174,6 +174,12 @@ class Bridgeborn:
             return
         self.preload.consider(character.id, character.session)
 
+    async def abandon_quest_writes(self) -> None:
+        character = self.roster.active()
+        if character is None:
+            return
+        await self.preload.abandon(character.id)
+
     def quest_is_writing(self, questline_id: str) -> bool:
         character = self.roster.active()
         if character is None:

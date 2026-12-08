@@ -6,6 +6,7 @@ import flet as ft
 
 from generator import GenerationError, generate_world
 from models import XP_PER_LEVEL, Encounter, Session, Zone, npc_visit
+from ui.debug import Scope, confirm_regenerate, run_regenerate
 from ui.host import Host
 from ui.theme import (
     CONTAINER,
@@ -50,7 +51,38 @@ class ZonesScreen:
             self.open_zone,
             self._edit_profile,
             self._quests,
+            self.ask_regenerate,
         )
+
+    async def ask_regenerate(self) -> None:
+        if self.generating:
+            return
+        session = self.host.session
+        if session is None or session.world is None:
+            return
+        confirm_regenerate(self.host.page, self.regenerate)
+
+    async def regenerate(self, scope: Scope) -> None:
+        if self.generating:
+            return
+        session = self.host.session
+        if session is None or session.world is None:
+            return
+        self.generating = True
+        self.error = None
+        self.status = "Regenerating…"
+        self.host.refresh()
+
+        async def on_status(text: str) -> None:
+            self.status = text
+            self.host.refresh()
+
+        try:
+            self.error = await run_regenerate(self.host, scope, on_status)
+        finally:
+            self.generating = False
+            self.status = None
+            self.host.refresh()
 
     async def generate(self) -> None:
         session = self.host.session
