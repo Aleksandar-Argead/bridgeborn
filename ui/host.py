@@ -70,7 +70,10 @@ class Host(Protocol):
         """Show a short message without leaving the screen."""
 
     async def save_session(self) -> bool:
-        """Write the roster. Return False when the store refuses."""
+        """Write the character list, and any world that changed.
+
+        Return False when the store refuses.
+        """
 
     def confirm_delete(self, character_id: str) -> None:
         """Ask before deleting one character. The others stay."""

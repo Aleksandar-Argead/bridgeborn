@@ -690,8 +690,15 @@ class Character(Model):
     session: Session
     avatar: str | None = None
 
+    @field_validator("avatar")
+    @classmethod
+    def embedded_portrait_is_absent(cls, value: str | None) -> str | None:
+        """Keep a portrait URL. Drop an embedded image; it does not belong in the save."""
+
+        return kept_portrait(value)
+
     def portrait(self) -> str:
-        """The saved DiceBear portrait, or its URL if it was not fetched yet."""
+        """The chosen portrait URL, or the one derived from this name."""
 
         return self.avatar or portrait_url(self.name)
 
@@ -699,6 +706,17 @@ class Character(Model):
 def portrait_url(name: str) -> str:
     seed = quote(name.strip() or "hero")
     return f"https://api.dicebear.com/11.x/lorelei/png?seed={seed}"
+
+
+def kept_portrait(value: str | None) -> str | None:
+    """A portrait URL, or None when the value is blank or an embedded image."""
+
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not stripped or stripped.startswith("data:"):
+        return None
+    return stripped
 
 
 class Roster(Model):

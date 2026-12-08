@@ -1,10 +1,5 @@
 """Character. Fourth onboarding screen."""
 
-import asyncio
-import base64
-import urllib.error
-import urllib.request
-
 import flet as ft
 
 from models import portrait_url
@@ -99,25 +94,9 @@ class CharacterScreen:
             draft.error = "Name this character."
             self.host.refresh()
             return
-        try:
-            draft.avatar = await asyncio.to_thread(_portrait_data, draft.name)
-        except OSError, urllib.error.URLError:
-            draft.error = "The portrait could not be fetched. Try again."
-            self.host.refresh()
-            return
         message = await save_character(
             self.host, draft.name, draft.skills, draft.domain, draft.goal
         )
         if message:
             draft.error = message
             self.host.refresh()
-
-
-def _portrait_data(name: str) -> str:
-    request = urllib.request.Request(
-        portrait_url(name), headers={"User-Agent": "Bridgeborn"}
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        data = response.read()
-    encoded = base64.b64encode(data).decode("ascii")
-    return f"data:image/png;base64,{encoded}"

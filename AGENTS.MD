@@ -14,7 +14,7 @@ Players enter their current skills, domain, and goal. The app generates zones an
 
 - Keep everything client-side. No FastAPI, no backend, no database.
 - Mobile-first. Design and implement for small screens first.
-- Persist the roster in shared preferences (local storage on web). Each character owns a profile, a world, and progress. Do not add a server, file database, or SQLite unless explicitly asked.
+- Persist characters in shared preferences (local storage on web). One key lists the characters, their profiles, and their progress. Each world is its own key. Do not add a server, file database, or SQLite unless explicitly asked.
 - Start with one mini-game type. Build the system so more types can be added later in the hackathon if the core loop is done and time remains.
 - Pure text dialogs only. No NPC portraits or heavy assets.
 - Prefer clear, readable code over clever abstractions.
