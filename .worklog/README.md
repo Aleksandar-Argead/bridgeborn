@@ -1,6 +1,6 @@
 # Work log
 
-Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D28.
+Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D29.
 
 ## About your build
 
@@ -41,3 +41,4 @@ Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log 
 - [D25](D25.md). A skill keeps a level, and the profile keeps experience
 - [D26](D26.md). The Lack chooses the four skills on the road
 - [D27](D27.md). The four gaps are the four zones
+- [D28](D28.md). The road changes from the quest log, after a confirm sheet

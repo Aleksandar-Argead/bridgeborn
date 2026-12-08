@@ -34,9 +34,11 @@ class GapEditor:
     """The road, in walk order.
 
     `gaps` is the starting list and is mutated in place. `locked` is skill
-    names that cannot be removed, matched ignoring case. Onboarding passes an
-    empty locked set. A later screen can open this with the saved road and
-    the names that have to stay.
+    names that cannot be removed or moved, matched ignoring case. Onboarding
+    passes an empty locked set. A later screen can open this with the saved
+    road and the names that have to stay. Any other row can be replaced or
+    reordered. A locked row also stays at its index: nothing that would shift
+    it is allowed.
     """
 
     def __init__(
@@ -50,6 +52,7 @@ class GapEditor:
         self.locked = {name.strip().casefold() for name in locked if name.strip()}
         self.custom = ""
         self.error: str | None = None
+        self.replacing: int | None = None
         self.on_change = on_change
 
     def ready(self) -> bool:
@@ -73,26 +76,60 @@ class GapEditor:
         return None
 
     def remove(self, index: int) -> bool:
-        """Drop one row. False when it is missing or its name is locked."""
+        """Drop one row. False when it is missing, locked, or a later row is locked.
 
-        if not 0 <= index < len(self.gaps):
-            return False
-        if self.gaps[index].name.casefold() in self.locked:
+        A later locked row would shift up. That row cannot move, so the
+        removal is refused. Replace the skill in place instead.
+        """
+
+        if not self._can_remove(index):
             return False
         del self.gaps[index]
+        if self.replacing is None:
+            return True
+        if self.replacing == index:
+            self.replacing = None
+        elif self.replacing > index:
+            self.replacing -= 1
         return True
 
-    def move(self, index: int, delta: int) -> None:
-        """Swap a row with the one `delta` places away. A locked name can move."""
+    def replace(self, index: int, name: str) -> str | None:
+        """Put a different skill in an unlocked row. The other rows stay put."""
 
-        target = index + delta
-        if (
-            delta == 0
-            or not 0 <= index < len(self.gaps)
-            or not 0 <= target < len(self.gaps)
-        ):
+        if not 0 <= index < len(self.gaps):
+            return "That row is not on the road."
+        if self._is_locked(index):
+            return "That skill stays."
+        cleaned = name.strip()
+        if not cleaned:
+            return "Name the skill."
+        gap = SkillGap(name=cleaned)
+        for other, existing in enumerate(self.gaps):
+            if other == index:
+                continue
+            same_id = gap.skill_id is not None and existing.skill_id == gap.skill_id
+            same_name = existing.name.casefold() == gap.name.casefold()
+            if same_id or same_name:
+                return "That skill is already on the road."
+        self.gaps[index] = gap
+        self.replacing = None
+        return None
+
+    def move(self, index: int, delta: int) -> None:
+        """Swap an unlocked row with the next unlocked row in that direction.
+
+        A locked row stays where it is. The swap skips a locked neighbor
+        instead of moving it.
+        """
+
+        target = self._toward(index, delta)
+        if target is None:
             return
         self.gaps[index], self.gaps[target] = self.gaps[target], self.gaps[index]
+        if self.replacing == index:
+            self.replacing = target
+        elif self.replacing == target:
+            self.replacing = index
 
     def build(self) -> ft.Control:
         rows: list[ft.Control] = [
@@ -106,6 +143,15 @@ class GapEditor:
             rows.append(notice(self.error))
         for index, gap in enumerate(self.gaps):
             rows.append(self._row(index, gap))
+        replacing = self._replacing_gap()
+        if replacing is not None:
+            rows.append(
+                ft.Text(
+                    f"Replacing {self.replacing + 1}. {replacing.name}.",
+                    size=14,
+                    color=ON_SURFACE,
+                )
+            )
         rows.append(
             answer_field(
                 "A skill that is not listed",
@@ -115,7 +161,9 @@ class GapEditor:
                 multiline=False,
             )
         )
-        rows.append(chip_row([chip("Add", self._add_custom())]))
+        rows.append(
+            chip_row([chip("Replace" if replacing is not None else "Add", self._add_custom())])
+        )
         for caption, group in skill_groups():
             rows.append(
                 chip_row(
@@ -126,35 +174,72 @@ class GapEditor:
         return ft.Column(spacing=16, controls=rows)
 
     def _row(self, index: int, gap: SkillGap) -> ft.Control:
-        locked = gap.name.casefold() in self.locked
+        locked = self._is_locked(index)
         buttons = [
-            chip("Up", self._move(index, -1), disabled=index == 0),
-            chip(
-                "Down",
-                self._move(index, 1),
-                disabled=index == len(self.gaps) - 1,
-            ),
+            chip("Up", self._move(index, -1), disabled=self._toward(index, -1) is None),
+            chip("Down", self._move(index, 1), disabled=self._toward(index, 1) is None),
         ]
-        if not locked:
-            buttons.append(chip("Remove", self._remove(index)))
+        lines: list[ft.Control] = [
+            ft.Text(
+                f"{index + 1}. {gap.name}",
+                size=16,
+                weight=ft.FontWeight.W_600,
+                color=ON_SURFACE,
+            )
+        ]
+        if locked:
+            lines.append(ft.Text("This skill stays.", size=12, color=ON_SURFACE_VARIANT))
+        else:
+            if self._can_remove(index):
+                buttons.append(chip("Remove", self._remove(index)))
+            # Onboarding has nothing locked, so remove and add are enough.
+            # A locked neighbor cannot shift, so that row is replaced in place.
+            if self.locked:
+                buttons.append(chip("Replace", self._start_replace(index)))
+        lines.append(ft.Row(spacing=8, wrap=True, controls=buttons))
         return ft.Container(
             padding=12,
             border_radius=8,
             bgcolor=CONTAINER,
             border=ft.Border.all(1, OUTLINE_VARIANT),
-            content=ft.Column(
-                spacing=8,
-                controls=[
-                    ft.Text(
-                        f"{index + 1}. {gap.name}",
-                        size=16,
-                        weight=ft.FontWeight.W_600,
-                        color=ON_SURFACE,
-                    ),
-                    ft.Row(spacing=8, wrap=True, controls=buttons),
-                ],
-            ),
+            content=ft.Column(spacing=8, controls=lines),
         )
+
+    def _is_locked(self, index: int) -> bool:
+        return (
+            0 <= index < len(self.gaps)
+            and self.gaps[index].name.casefold() in self.locked
+        )
+
+    def _can_remove(self, index: int) -> bool:
+        if not 0 <= index < len(self.gaps) or self._is_locked(index):
+            return False
+        return not any(
+            self._is_locked(later) for later in range(index + 1, len(self.gaps))
+        )
+
+    def _toward(self, index: int, delta: int) -> int | None:
+        """The next unlocked row in that direction, or None when the row cannot move."""
+
+        if delta == 0 or not 0 <= index < len(self.gaps) or self._is_locked(index):
+            return None
+        step = 1 if delta > 0 else -1
+        cursor = index + step
+        while 0 <= cursor < len(self.gaps):
+            if not self._is_locked(cursor):
+                return cursor
+            cursor += step
+        return None
+
+    def _replacing_gap(self) -> SkillGap | None:
+        if self.replacing is None or not 0 <= self.replacing < len(self.gaps):
+            return None
+        return self.gaps[self.replacing]
+
+    def _take(self, name: str) -> str | None:
+        if self.replacing is None:
+            return self.add(name)
+        return self.replace(self.replacing, name)
 
     def _set_custom(self, value: str) -> None:
         self.custom = value
@@ -165,7 +250,7 @@ class GapEditor:
 
     def _add_custom(self) -> Callable[[], Awaitable[None]]:
         async def add() -> None:
-            self.error = self.add(self.custom)
+            self.error = self._take(self.custom)
             if self.error is None:
                 self.custom = ""
             self._notify()
@@ -174,10 +259,20 @@ class GapEditor:
 
     def _add_graph(self, name: str) -> Callable[[], Awaitable[None]]:
         async def add() -> None:
-            self.error = self.add(name)
+            self.error = self._take(name)
             self._notify()
 
         return add
+
+    def _start_replace(self, index: int) -> Callable[[], Awaitable[None]]:
+        async def start() -> None:
+            if self._is_locked(index):
+                return
+            self.replacing = index
+            self.error = None
+            self._notify()
+
+        return start
 
     def _remove(self, index: int) -> Callable[[], Awaitable[None]]:
         async def remove() -> None:

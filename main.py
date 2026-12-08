@@ -46,6 +46,7 @@ from ui.onboarding import (
 )
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
+from ui.road import RoadScreen
 from ui.start import StartScreen
 from ui.theme import SURFACE
 from ui.world import DISPLAY, MONO
@@ -358,6 +359,10 @@ class Bridgeborn:
         if leaf == "quests":
             stack.append((f"{home}/quests", QuestsScreen(self), True))
             return stack
+        if leaf == "road":
+            stack.append((f"{home}/quests", QuestsScreen(self), True))
+            stack.append((f"{home}/quests/road", RoadScreen(self), True))
+            return stack
 
         if zone_id is None:
             return None
@@ -436,6 +441,8 @@ class Bridgeborn:
             return route.character_id, None, None, None, None, "profile"
         if route.match("/characters/:character_id"):
             return route.character_id, None, None, None, None, "character"
+        if route.match("/characters/:character_id/quests/road"):
+            return route.character_id, None, None, None, None, "road"
         if route.match("/characters/:character_id/quests"):
             return route.character_id, None, None, None, None, "quests"
         if route.match(
@@ -516,7 +523,8 @@ class Bridgeborn:
         mapped = (
             forging
             or isinstance(
-                screen, (ZonesScreen, QuestsScreen, StartScreen, QuestlineScreen)
+                screen,
+                (ZonesScreen, QuestsScreen, StartScreen, QuestlineScreen, RoadScreen),
             )
             or zoning
         )

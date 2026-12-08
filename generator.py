@@ -372,6 +372,72 @@ async def generate_zone_quests(profile: PlayerProfile, zone: Zone) -> list[Quest
     return quests
 
 
+class RenamedPlace(Model):
+    """A new place and unwritten quest titles for one zone. No dialogs."""
+
+    name: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    questlines: list[QuestStub] = Field(min_length=1, max_length=3)
+
+
+async def rename_zone(profile: PlayerProfile, zone: Zone, skill: str) -> Zone:
+    """Rename this zone's place and its quest titles for one new skill.
+
+    The people, the id, and the level band stay. The quests come back
+    unwritten. This call does not write their lessons.
+    """
+
+    cast = tuple(zone.people)
+    if not cast:
+        raise GenerationError(f"{zone.name} has nobody to give its quests.")
+    log.info("renaming %s for %s", zone.name, skill)
+    result = await _complete(
+        RenamedPlace,
+        "renamed_zone",
+        (
+            "Rename one zone's place and its quest titles for a new skill. "
+            "The skill name is fixed. Do not rename it, and do not invent a "
+            "different one. Return a short fantasy place name, a one-sentence "
+            "description, and one to three quests. A quest is a title, a "
+            "one-sentence summary of what it teaches, and the people the "
+            "player will talk to. Do not write dialogs or a miniboss. Ids are "
+            "short unique slugs. speakers must be copied from the allowed "
+            "list. Do not invent people."
+        ),
+        (
+            f"Player knows {', '.join(profile.skill_names())} in {profile.domain}.\n"
+            f"Goal: {profile.goal}.\n"
+            f"The skill this zone teaches now: {skill}.\n"
+            f"The place it replaces: {zone.name}. {zone.description}\n"
+            f"Allowed speakers: {', '.join(cast)}."
+        ),
+    )
+    try:
+        quests = [
+            Questline(
+                id=_scoped_id(zone.id, quest.id),
+                title=quest.title,
+                summary=quest.summary,
+                speakers=_cast_speakers(quest.speakers, cast, quest.title),
+            )
+            for quest in result.questlines
+        ]
+    except GenerationError:
+        log.error("rename of %s named nobody on its cast", zone.name)
+        raise
+    if len({quest.id for quest in quests}) != len(quests):
+        raise GenerationError(f"{zone.name} named two quests with the same id.")
+    log.info("renamed %s to %s with %s quests", zone.name, result.name, len(quests))
+    return zone.model_copy(
+        update={
+            "name": result.name,
+            "description": result.description,
+            "skill": skill,
+            "questlines": quests,
+        }
+    )
+
+
 async def generate_quest(
     profile: PlayerProfile, zone: Zone, questline: Questline
 ) -> Questline:

@@ -903,18 +903,21 @@ class Session(Model):
     def closed_reason(self, zone_id: str) -> str | None:
         """Why this zone is shut, or None when it can be entered.
 
-        Zone order is the unlock order. The first zone opens with the world.
-        Each later zone opens when every quest in the previous one is cleared,
-        and only while the player's level is inside the zone's band.
+        A cleared zone stays enterable, even when an earlier zone was replaced
+        and is no longer cleared. Sequential unlock applies only to a zone
+        that is not yet cleared: it opens when the previous zone is cleared,
+        and only while the player's level is inside the band. The first zone
+        has no previous gate. The level band still applies to a cleared zone.
         """
 
         world = self._require_world()
+        completed = self.progress.completed_questline_ids
         for index, zone in enumerate(world.zones):
             if zone.id != zone_id:
                 continue
-            if index > 0:
+            if not zone_cleared(zone, completed) and index > 0:
                 previous = world.zones[index - 1]
-                if not zone_cleared(previous, self.progress.completed_questline_ids):
+                if not zone_cleared(previous, completed):
                     return f"Finish {previous.name} to open {zone.name}."
             if not zone.allows(self.progress.level):
                 return f"{zone.name} is outside your level."

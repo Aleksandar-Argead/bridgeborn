@@ -1,7 +1,8 @@
 """The quest log: quests this character has picked up, plus ones still on offer.
 
 The header names the next zone on the road. A zone is done when every one of
-its quests is cleared. Rows stay grouped by zone, in that order.
+its quests is cleared. Rows stay grouped by zone, in that order. Change the
+road opens the saved gaps. It does not write anything by itself.
 
 A picked-up quest is in progress or cleared, and can be continued or reviewed.
 A quest you can still take is shown at half opacity. It does not open the zone.
@@ -98,6 +99,7 @@ class QuestsScreen:
                         spacing=16,
                         controls=[
                             self._summary(cleared, len(records), earned),
+                            self._change_road(),
                             *sections,
                         ],
                     ),
@@ -139,6 +141,9 @@ class QuestsScreen:
 
     async def _hero(self) -> None:
         await self.host.go(self.host.play("/profile"))
+
+    async def _open_road(self) -> None:
+        await self.host.go(self.host.play("/quests/road"))
 
     def _route(self, record: QuestRecord, step: NpcStep) -> str:
         base = f"/zone/{record.zone_id}/{record.questline_id}"
@@ -248,6 +253,24 @@ class QuestsScreen:
                 ),
                 ft.Text(f"{earned} XP earned", size=12, color=SECONDARY),
             ],
+        )
+
+    def _change_road(self) -> ft.Control:
+        return ft.OutlinedButton(
+            height=44,
+            style=ft.ButtonStyle(
+                color=ON_SURFACE,
+                side=ft.BorderSide(1, OUTLINE),
+                bgcolor=CONTAINER,
+                shape=ft.RoundedRectangleBorder(radius=8),
+            ),
+            content=ft.Text(
+                "Change the road",
+                size=14,
+                weight=ft.FontWeight.W_600,
+                color=ON_SURFACE,
+            ),
+            on_click=bind(self._open_road),
         )
 
     def _sections(self, session: Session, records: list[QuestRecord]) -> list[ft.Control]:

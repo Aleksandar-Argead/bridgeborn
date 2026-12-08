@@ -16,6 +16,7 @@ from ui.npc import NpcScreen
 from ui.onboarding import CharacterScreen, GoalScreen, LackScreen, StackScreen
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
+from ui.road import RoadScreen
 from ui.start import StartScreen
 from ui.zones import ZoneScreen, ZonesScreen
 
@@ -399,6 +400,20 @@ def test_quest_log_continues_open_work_and_refuses_a_shut_zone() -> None:
     asyncio.run(app.screen.open_quest("quest-state"))
     assert isinstance(app.screen, DialogScreen)
     assert app.screen.index == 1
+
+
+def test_change_the_road_opens_from_the_quest_log() -> None:
+    app, _ = _app()
+    asyncio.run(app.start())
+    app.session = _session()
+    asyncio.run(app.save_session())
+    character_id = app.roster.active().id  # type: ignore[union-attr]
+
+    asyncio.run(app.go(f"/characters/{character_id}/quests"))
+    assert isinstance(app.screen, QuestsScreen)
+    asyncio.run(app.screen._open_road())
+    assert isinstance(app.screen, RoadScreen)
+    assert app.page.route == f"/characters/{character_id}/quests/road"
 
 
 def test_view_pop_returns_to_the_parent_route() -> None:

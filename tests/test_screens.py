@@ -5,9 +5,13 @@ import pytest
 
 from generator import GenerationError
 from models import (
+    Choice,
     DialogBlock,
     KnownSkill,
+    Miniboss,
+    MultipleChoiceGame,
     PlayerProfile,
+    Progress,
     Questline,
     Roster,
     Session,
@@ -33,6 +37,7 @@ from ui.onboarding import (
 )
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
+from ui.road import RoadScreen, road_sheet
 from ui.start import StartScreen
 from ui.world import MONO, build_world
 from ui.zones import ZoneScreen, ZonesScreen
@@ -807,3 +812,337 @@ def test_a_lesson_draws_code_apart_from_the_sentence() -> None:
         if code[0] in (getattr(row, "controls", None) or [])
     )
     assert sample.scroll == ft.ScrollMode.AUTO
+
+
+def _written_quest(quest_id: str, title: str) -> Questline:
+    return Questline(
+        id=quest_id,
+        title=title,
+        summary="One idea.",
+        speakers=["Mira"],
+        dialogs=[
+            TeachingDialog(
+                id=f"{quest_id}-a", npc_name="Mira", paragraphs=["First."]
+            ),
+            TeachingDialog(
+                id=f"{quest_id}-b", npc_name="Mira", paragraphs=["Second."]
+            ),
+        ],
+        miniboss=Miniboss(
+            id=f"{quest_id}-boss",
+            name="Warden",
+            intro="Show it.",
+            games=[
+                MultipleChoiceGame(
+                    id=f"{quest_id}-game",
+                    prompt="Pick.",
+                    choices=[
+                        Choice(id=f"{quest_id}-yes", text="Yes"),
+                        Choice(id=f"{quest_id}-no", text="No"),
+                    ],
+                    correct_choice_id=f"{quest_id}-yes",
+                    explanation="Yes.",
+                )
+            ],
+        ),
+    )
+
+
+def _road_session() -> Session:
+    """Four zones. Hooks and State are cleared. Effects is the one to replace."""
+
+    skills = ["Hooks", "Effects", "State", "Routing"]
+    places = ["Ashledger", "Old Fen", "Cinder", "Last Gate"]
+    zones: list[Zone] = []
+    for index, (skill, place) in enumerate(zip(skills, places, strict=True)):
+        quest_id = f"quest-{skill.casefold()}"
+        if skill == "Routing":
+            quests = [
+                Questline(
+                    id=quest_id,
+                    title="Routes",
+                    summary="One idea.",
+                    speakers=["Mira"],
+                )
+            ]
+        else:
+            quests = [_written_quest(quest_id, f"Learn {skill}")]
+        zones.append(
+            Zone(
+                id=f"zone-{index}",
+                name=place,
+                skill=skill,
+                description=f"Learn {skill}.",
+                min_level=1,
+                max_level=9,
+                people=["Mira", "Calder"],
+                questlines=quests,
+            )
+        )
+    return Session(
+        profile=PlayerProfile(
+            skills=["Python"],
+            domain="frontend web",
+            experience="three years",
+            goal="learn React",
+            gaps=[SkillGap(name=skill) for skill in skills],
+        ),
+        progress=Progress(
+            xp=200,
+            completed_questline_ids=["quest-hooks", "quest-state"],
+            completed_dialog_ids=[
+                "quest-hooks-a",
+                "quest-hooks-b",
+                "quest-state-a",
+                "quest-state-b",
+                "quest-effects-a",
+            ],
+            completed_miniboss_ids=[
+                "quest-hooks-boss",
+                "quest-state-boss",
+                "quest-effects-boss",
+            ],
+            accepted_questline_ids=["quest-effects", "quest-routing"],
+        ),
+        world=World(title="The road", zones=zones),
+    )
+
+
+def _renamed(zone: Zone, skill: str) -> Zone:
+    return zone.model_copy(
+        update={
+            "name": "Context Fen",
+            "description": "A quieter marsh.",
+            "skill": skill,
+            "questlines": [
+                Questline(
+                    id=f"{zone.id}-context",
+                    title="Hold the context",
+                    summary="One idea.",
+                    speakers=["Mira"],
+                )
+            ],
+        }
+    )
+
+
+def test_a_cleared_skill_cannot_be_removed() -> None:
+    session = _road_session()
+    host: Host = _Host(session)  # type: ignore[assignment]
+    assert "Change the road" in _texts(QuestsScreen(host).build())
+    assert "Change the road" not in _texts(StartScreen(host).build())
+
+    screen = RoadScreen(host)
+    editor = screen.editor
+    assert [gap.name for gap in editor.gaps] == [
+        "Hooks",
+        "Effects",
+        "State",
+        "Routing",
+    ]
+    assert editor.remove(0) is False
+    assert editor.replace(0, "Context") == "That skill stays."
+    editor.move(0, 1)
+    editor.move(1, -1)
+    assert [gap.name for gap in editor.gaps] == [
+        "Hooks",
+        "Effects",
+        "State",
+        "Routing",
+    ]
+    locked = editor._row(0, editor.gaps[0])
+    assert "Remove" not in _texts(locked)
+    assert "Replace" not in _texts(locked)
+    assert "This skill stays." in _texts(locked)
+    assert editor.remove(1) is False
+    assert editor.replace(1, "Context") is None
+    assert [gap.name for gap in editor.gaps] == [
+        "Hooks",
+        "Context",
+        "State",
+        "Routing",
+    ]
+    assert [gap.name for gap in session.profile.gaps] == [
+        "Hooks",
+        "Effects",
+        "State",
+        "Routing",
+    ]
+
+
+def test_confirming_one_replacement_leaves_the_other_zones_and_the_xp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = _road_session()
+    assert session.world is not None
+    host: Host = _Host(session)  # type: ignore[assignment]
+    gone: list[str] = []
+
+    async def go(route: str) -> None:
+        gone.append(route)
+
+    host.go = go  # type: ignore[method-assign]
+    calls: list[tuple[str, str, tuple[str, ...]]] = []
+
+    async def rename(profile: PlayerProfile, zone: Zone, skill: str) -> Zone:
+        calls.append((zone.id, skill, tuple(zone.people)))
+        return _renamed(zone, skill)
+
+    monkeypatch.setattr("ui.road.rename_zone", rename)
+    screen = RoadScreen(host)
+    assert screen.editor.replace(1, "Context") is None
+    kept = [
+        session.world.zones[index].model_dump()
+        for index in (0, 2, 3)
+    ]
+    sheet = road_sheet(session, screen.editor.gaps)
+    assert sheet == (
+        "Hooks and State stay. They are already done.",
+        "Effects is leaving. Its quests leave the log.",
+        "The XP you already earned stays.",
+        "Next: Context",
+    )
+    asyncio.run(screen.review())
+    assert sheet[3] in _texts(screen.build())
+    asyncio.run(screen.confirm())
+
+    assert calls == [("zone-1", "Context", ("Mira", "Calder"))]
+    assert gone == [host.play("/quests")]
+    assert host.abandoned == 1
+    assert host.considered == 0
+    assert session.progress.xp == 200
+    assert session.progress.level == 3
+    assert [gap.name for gap in session.profile.gaps] == [
+        "Hooks",
+        "Context",
+        "State",
+        "Routing",
+    ]
+    assert [session.world.zones[index].model_dump() for index in (0, 2, 3)] == kept
+    replaced = session.world.zones[1]
+    assert replaced.skill == "Context"
+    assert replaced.name == "Context Fen"
+    assert replaced.people == ["Mira", "Calder"]
+    assert replaced.id == "zone-1"
+    assert [quest.written() for quest in replaced.questlines] == [False]
+    assert "quest-effects" not in {quest.id for quest in replaced.questlines}
+    assert session.progress.completed_questline_ids == ["quest-hooks", "quest-state"]
+    assert session.progress.accepted_questline_ids == ["quest-routing"]
+    assert "quest-effects-a" not in session.progress.completed_dialog_ids
+    assert "quest-hooks-a" in session.progress.completed_dialog_ids
+    assert "quest-effects-boss" not in session.progress.completed_miniboss_ids
+    assert "quest-state-boss" in session.progress.completed_miniboss_ids
+    assert session.closed_reason("zone-2") is None
+    assert "Next: Context" in _texts(QuestsScreen(host).build())
+
+
+def test_a_failed_road_call_leaves_the_old_zone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = _road_session()
+    assert session.world is not None
+    host: Host = _Host(session)  # type: ignore[assignment]
+    gone: list[str] = []
+
+    async def go(route: str) -> None:
+        gone.append(route)
+
+    host.go = go  # type: ignore[method-assign]
+
+    async def rename(profile: PlayerProfile, zone: Zone, skill: str) -> Zone:
+        raise GenerationError("Grok did not answer.")
+
+    monkeypatch.setattr("ui.road.rename_zone", rename)
+    before = session.world.model_dump()
+    gaps = [gap.name for gap in session.profile.gaps]
+    screen = RoadScreen(host)
+    assert screen.editor.replace(1, "Context") is None
+    asyncio.run(screen.review())
+    asyncio.run(screen.confirm())
+
+    assert session.world.model_dump() == before
+    assert [gap.name for gap in session.profile.gaps] == gaps
+    assert session.progress.xp == 200
+    assert session.progress.completed_questline_ids == ["quest-hooks", "quest-state"]
+    assert "quest-effects" in session.progress.accepted_questline_ids
+    assert screen.error == "Grok did not answer."
+    assert "Grok did not answer." in _texts(screen.build())
+    assert gone == []
+    assert host.abandoned == 0
+    assert host.considered == 0
+
+
+def test_a_refused_road_save_puts_the_old_zone_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = _road_session()
+    assert session.world is not None
+    host: Host = _Host(session)  # type: ignore[assignment]
+    host.saved = False
+
+    async def rename(profile: PlayerProfile, zone: Zone, skill: str) -> Zone:
+        return _renamed(zone, skill)
+
+    monkeypatch.setattr("ui.road.rename_zone", rename)
+    before = session.world.model_dump()
+    screen = RoadScreen(host)
+    assert screen.editor.replace(1, "Context") is None
+    asyncio.run(screen.review())
+    asyncio.run(screen.confirm())
+
+    assert session.world.model_dump() == before
+    assert [gap.name for gap in session.profile.gaps] == [
+        "Hooks",
+        "Effects",
+        "State",
+        "Routing",
+    ]
+    assert session.progress.xp == 200
+    assert session.progress.completed_dialog_ids == [
+        "quest-hooks-a",
+        "quest-hooks-b",
+        "quest-state-a",
+        "quest-state-b",
+        "quest-effects-a",
+    ]
+    assert screen.error is not None
+    assert "did not save" in screen.error
+    assert host.abandoned == 1
+    assert host.considered == 1
+
+
+def test_cancel_writes_nothing() -> None:
+    session = _road_session()
+    assert session.world is not None
+    host: Host = _Host(session)  # type: ignore[assignment]
+    gone: list[str] = []
+    saves = 0
+
+    async def go(route: str) -> None:
+        gone.append(route)
+
+    async def save() -> bool:
+        nonlocal saves
+        saves += 1
+        return True
+
+    host.go = go  # type: ignore[method-assign]
+    host.save_session = save  # type: ignore[method-assign]
+    before = session.world.model_dump()
+    screen = RoadScreen(host)
+    assert screen.editor.replace(1, "Context") is None
+    asyncio.run(screen.review())
+    assert "Effects is leaving. Its quests leave the log." in _texts(screen.build())
+    asyncio.run(screen.cancel())
+
+    assert saves == 0
+    assert host.abandoned == 0
+    assert session.world.model_dump() == before
+    assert [gap.name for gap in session.profile.gaps] == [
+        "Hooks",
+        "Effects",
+        "State",
+        "Routing",
+    ]
+    assert session.progress.xp == 200
+    assert gone == [host.play("/quests")]

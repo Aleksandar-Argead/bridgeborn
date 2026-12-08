@@ -20,6 +20,7 @@ from generator import (
     generate_zone_quests,
     map_outline,
     propose_gaps,
+    rename_zone,
 )
 from models import KnownSkill, PlayerProfile, Questline, SkillGap, Zone
 
@@ -541,3 +542,78 @@ def test_outline_maps_to_four_zones_with_a_fixed_cast() -> None:
     quest = world.zones[0].questlines[0]
     assert quest.speakers == ["Mira"]
     assert quest.written() is False
+
+
+def test_rename_zone_renames_the_place_and_leaves_the_quests_unwritten(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def post(key: str, body: dict[str, object]) -> dict[str, object]:
+        captured["body"] = body
+        assert "secret-value" not in json.dumps(body)
+        return _answer(
+            {
+                "name": "Context Fen",
+                "description": "A quieter marsh.",
+                "questlines": [
+                    {
+                        "id": "hold",
+                        "title": "Hold the context",
+                        "summary": "One idea.",
+                        "speakers": ["Mira", "Nobody"],
+                    }
+                ],
+            }
+        )
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    zone = Zone(
+        id="zone-effects",
+        name="Old Fen",
+        skill="Effects",
+        description="The old place.",
+        min_level=2,
+        max_level=3,
+        people=["Mira", "Calder"],
+        questlines=[
+            Questline(
+                id="quest-effects",
+                title="Old",
+                summary="Named.",
+                speakers=["Mira"],
+            )
+        ],
+    )
+
+    fresh = asyncio.run(rename_zone(_profile(), zone, "Context"))
+
+    assert zone.name == "Old Fen"
+    assert zone.skill == "Effects"
+    assert fresh.id == "zone-effects"
+    assert fresh.people == ["Mira", "Calder"]
+    assert fresh.min_level == 2
+    assert fresh.max_level == 3
+    assert fresh.skill == "Context"
+    assert fresh.name == "Context Fen"
+    assert fresh.description == "A quieter marsh."
+    assert len(fresh.questlines) == 1
+    quest = fresh.questlines[0]
+    assert quest.written() is False
+    assert quest.dialogs == []
+    assert quest.miniboss is None
+    assert quest.speakers == ["Mira"]
+    assert quest.id == "zone-effects-hold"
+    assert quest.id != "quest-effects"
+    body = captured["body"]
+    assert isinstance(body, dict)
+    assert "Do not write dialogs" in body["instructions"]
+    assert "Context" in body["input"]
+    text = body["text"]
+    assert isinstance(text, dict)
+    assert text["format"]["name"] == "renamed_zone"
+    schema = json.dumps(text["format"]["schema"])
+    assert "dialogs" not in schema
+    assert "miniboss" not in schema

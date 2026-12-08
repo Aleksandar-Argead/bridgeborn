@@ -546,6 +546,50 @@ def test_next_road_step_uses_the_skill_then_the_place() -> None:
     assert next_road_step(world, session.progress) == "The road is finished."
 
 
+def test_a_cleared_zone_stays_open_when_an_earlier_zone_was_replaced() -> None:
+    def zone(
+        zone_id: str,
+        name: str,
+        quest_id: str,
+        *,
+        min_level: int = 1,
+        max_level: int = 9,
+    ) -> Zone:
+        return Zone(
+            id=zone_id,
+            name=name,
+            skill=name,
+            description="A place.",
+            min_level=min_level,
+            max_level=max_level,
+            questlines=[
+                Questline(
+                    id=quest_id, title=name, summary="One idea.", speakers=["Mira"]
+                )
+            ],
+        )
+
+    session = Session(
+        profile=PlayerProfile(skills=["Python"], domain="web", goal="learn React"),
+        world=World(
+            title="Road",
+            zones=[
+                zone("zone-a", "Hooks", "quest-a"),
+                zone("zone-b", "Effects", "quest-b"),
+                zone("zone-c", "State", "quest-c"),
+                zone("zone-high", "Routing", "quest-high", min_level=5, max_level=7),
+            ],
+        ),
+    )
+    session.progress.completed_questline_ids = ["quest-b"]
+    assert session.closed_reason("zone-a") is None
+    assert session.closed_reason("zone-b") is None
+    assert session.closed_reason("zone-c") is None
+    assert session.closed_reason("zone-high") == "Finish State to open Routing."
+    session.progress.completed_questline_ids.append("quest-high")
+    assert session.closed_reason("zone-high") == "Routing is outside your level."
+
+
 def test_legacy_skills_match_the_graph_and_fill_experience() -> None:
     profile = PlayerProfile.model_validate(
         {

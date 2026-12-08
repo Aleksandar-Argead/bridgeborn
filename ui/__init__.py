@@ -18,6 +18,7 @@ from ui.onboarding import (
 )
 from ui.questline import QuestlineScreen
 from ui.quests import QuestsScreen
+from ui.road import RoadScreen
 from ui.start import StartScreen
 from ui.zones import ZoneScreen, ZonesScreen
 
@@ -34,6 +35,7 @@ __all__ = [
     "NpcScreen",
     "QuestlineScreen",
     "QuestsScreen",
+    "RoadScreen",
     "StartScreen",
     "ZoneScreen",
     "ZonesScreen",
