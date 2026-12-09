@@ -260,9 +260,11 @@ def test_a_forge_that_generates_nothing_stops_on_that_step(
         )
     )
 
-    async def forge(_profile: PlayerProfile, on_step) -> World:
+    async def forge(_profile: PlayerProfile, on_step, work=None) -> World:
         await on_step(0)
         await on_step(1)
+        if work is not None:
+            work.concepts = [["Hooks"]]
         raise GenerationError("Grok did not generate an answer.")
 
     monkeypatch.setattr("ui.forge.forge_world", forge)
@@ -281,6 +283,47 @@ def test_a_forge_that_generates_nothing_stops_on_that_step(
     assert "Forging ·" not in texts
     assert "Forging…" not in texts
     assert "Queued" in texts
+
+
+def test_try_again_continues_from_the_step_that_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = Session(
+        profile=PlayerProfile(
+            skills=["Python"],
+            domain="web APIs",
+            experience="three years",
+            goal="learn Go",
+            gaps=[SkillGap(name="Hooks")],
+        )
+    )
+    screen = ForgeScreen(_Host(session))  # type: ignore[arg-type]
+    seen: list[object] = []
+
+    async def forge(_profile: PlayerProfile, on_step, work=None) -> World:
+        seen.append(work)
+        if len(seen) == 1:
+            await on_step(0)
+            await on_step(1)
+            if work is not None:
+                work.concepts = [["Hooks"]]
+            raise GenerationError("Grok did not answer.")
+        assert screen.done == 0
+        assert screen.active == 1
+        assert screen.generating is True
+        await on_step(1)
+        raise GenerationError("still down")
+
+    monkeypatch.setattr("ui.forge.forge_world", forge)
+    asyncio.run(screen.generate())
+    assert screen.done == 0
+    assert screen.active == 1
+    asyncio.run(screen.generate())
+
+    assert seen[0] is seen[1]
+    assert screen.done == 0
+    assert screen.active == 1
+    assert "still down" in _texts(screen.build())
 
 
 def test_forge_screen_carries_the_chosen_skills() -> None:

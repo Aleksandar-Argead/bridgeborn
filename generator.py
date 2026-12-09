@@ -9,8 +9,11 @@ the forge returns, so the first zone is ready to play. Later quests stay
 separate calls: level 2 starts once four are cleared, and anything past that
 is written when the player opens it. A step is reported only when its query
 is about to run. A failed call raises `GenerationError` and does not invent a
-stand-in world. A response with no JSON, a refusal, a failed or incomplete
-status, or an empty skill list is that same failure.
+stand-in world. The same forge keeps every step that already returned, so the
+next try runs only the step that stopped, and only the opening quests that are
+still unwritten. A world that cannot be seated is named again. A response with
+no JSON, a refusal, a failed or incomplete status, or an empty skill list is
+that same failure.
 
 Each step and each Grok call is logged. The API key is never written to a log
 line, including when a failure message would otherwise repeat it.
@@ -990,29 +993,67 @@ async def generate_world(profile: PlayerProfile) -> World:
     return await forge_world(profile, ignore)
 
 
-async def write_opening_quests(profile: PlayerProfile, world: World) -> None:
-    """Write every quest a level 1 player can enter. Later zones stay unnamed.
+class ForgeWork:
+    """Steps one forge has already finished. A retry continues from the first gap.
 
-    The calls run together. The world is unchanged until every one of them
-    returns, so a failure leaves the named quests unwritten.
+    The screen keeps this across Try again. A one-shot forge leaves it behind,
+    so a failed call there still keeps nothing. The outline is dropped when the
+    cast cannot be seated, because mapping that same answer would fail again.
     """
 
-    pending = [
+    def __init__(self) -> None:
+        self.concepts: list[list[str]] | None = None
+        self.outline: WorldOutline | None = None
+        self.world: World | None = None
+
+    def resume_at(self) -> int:
+        """Index of the step a retry runs. Earlier steps already returned."""
+
+        if self.concepts is None:
+            return 0
+        if self.world is not None:
+            return 3
+        if self.outline is None:
+            return 1
+        return 2
+
+
+def _unwritten_opening(world: World) -> list[tuple[Zone, Questline]]:
+    """Quests a level 1 player can enter that do not have lessons yet."""
+
+    return [
         (zone, quest)
         for zone in world.zones
         if zone.allows(1)
         for quest in zone.questlines
         if not quest.written()
     ]
+
+
+async def write_opening_quests(profile: PlayerProfile, world: World) -> None:
+    """Write every quest a level 1 player can enter. Later zones stay unnamed.
+
+    The calls run together. A quest that returns is kept, so a later try writes
+    only the ones that failed. This function does not save the world.
+    """
+
+    pending = _unwritten_opening(world)
     if not pending:
         return
     log.info("writing %s opening quests", len(pending))
-    written = await asyncio.gather(
-        *(generate_quest(profile, zone, quest) for zone, quest in pending)
+    results = await asyncio.gather(
+        *(generate_quest(profile, zone, quest) for zone, quest in pending),
+        return_exceptions=True,
     )
     by_zone: dict[str, dict[str, Questline]] = {}
-    for (zone, _), quest in zip(pending, written, strict=True):
-        by_zone.setdefault(zone.id, {})[quest.id] = quest
+    failure: BaseException | None = None
+    for (zone, stub), result in zip(pending, results, strict=True):
+        if isinstance(result, BaseException):
+            log.error("opening quest %r failed: %s", stub.title, result)
+            if failure is None:
+                failure = result
+            continue
+        by_zone.setdefault(zone.id, {})[result.id] = result
     for zone in world.zones:
         replacements = by_zone.get(zone.id)
         if replacements is None:
@@ -1020,37 +1061,62 @@ async def write_opening_quests(profile: PlayerProfile, world: World) -> None:
         zone.questlines = [
             replacements.get(quest.id, quest) for quest in zone.questlines
         ]
+    if failure is not None:
+        raise failure
 
 
 async def forge_world(
-    profile: PlayerProfile, on_step: Callable[[int], Awaitable[None]]
+    profile: PlayerProfile,
+    on_step: Callable[[int], Awaitable[None]],
+    work: ForgeWork | None = None,
 ) -> World:
     """Name the world, then write the quests a level 1 player can enter.
 
     `on_step` is called with the index that is about to run. A query that never
     starts is never reported, so the screen does not mark work that did not happen.
-    A failed opening quest raises and does not return the named world.
+    Pass the same `work` to continue a forge that stopped. Steps it already holds
+    are not run again, and opening quests that were written stay written. A failed
+    opening quest still raises: nothing is returned, and nothing is saved, until
+    every one of them has been written.
     """
+    held = work if work is not None else ForgeWork()
     log.info(
         "forge start: skills %s, domain %s, goal %s",
         ", ".join(profile.skill_names()),
         profile.domain,
         profile.goal,
     )
+    resuming = held.resume_at()
+    if resuming:
+        log.info("forge continues from step %s", resuming + 1)
     try:
         _api_key()
-        await on_step(0)
-        log.info("forge step 1: %s", forge_step_label(profile, 0))
-        concepts = await generate_concepts(profile)
-        await on_step(1)
-        log.info("forge step 2: %s", forge_step_label(profile, 1))
-        outline = await generate_outline(profile, concepts)
-        await on_step(2)
-        log.info("forge step 3: %s", forge_step_label(profile, 2))
-        world = map_outline(outline, concepts)
-        await on_step(3)
-        log.info("forge step 4: %s", forge_step_label(profile, 3))
-        await write_opening_quests(profile, world)
+        concepts = held.concepts
+        if concepts is None:
+            await on_step(0)
+            log.info("forge step 1: %s", forge_step_label(profile, 0))
+            concepts = await generate_concepts(profile)
+            held.concepts = concepts
+        world = held.world
+        if world is None:
+            if held.outline is None:
+                await on_step(1)
+                log.info("forge step 2: %s", forge_step_label(profile, 1))
+                held.outline = await generate_outline(profile, concepts)
+            await on_step(2)
+            log.info("forge step 3: %s", forge_step_label(profile, 2))
+            outline = held.outline
+            assert outline is not None
+            try:
+                world = map_outline(outline, concepts)
+            except GenerationError:
+                held.outline = None
+                raise
+            held.world = world
+        if _unwritten_opening(world):
+            await on_step(3)
+            log.info("forge step 4: %s", forge_step_label(profile, 3))
+            await write_opening_quests(profile, world)
     except GenerationError as exc:
         log.error("forge stopped: %s", exc)
         raise

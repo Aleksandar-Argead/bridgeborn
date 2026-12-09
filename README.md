@@ -15,7 +15,7 @@ uv sync
 uv run python main.py
 ```
 
-The app opens in a browser at `http://localhost:8550`. Characters are stored in that browser's local storage. Each character keeps their own world, quests, and progress. Generating a world calls Grok and reads `XAI_API_KEY` from the environment, or from a local `.env` that is not committed. The forge also writes the opening quests, so the first zone is ready to play. Later quests are written when the player reaches them. A failed call is shown on the forge screen. Do not commit that key.
+The app opens in a browser at `http://localhost:8550`. Characters are stored in that browser's local storage. Each character keeps their own world, quests, and progress. Generating a world calls Grok and reads `XAI_API_KEY` from the environment, or from a local `.env` that is not committed. The forge also writes the opening quests, so the first zone is ready to play. Later quests are written when the player reaches them. A failed call is shown on the forge screen, and Try again continues from that step instead of starting over. Do not commit that key.
 
 `uv run flet run --web main.py` is the same app with hot reload. The first `flet` command installs the CLI.
 

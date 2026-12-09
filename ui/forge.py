@@ -1,13 +1,22 @@
 """Forge a world for a character who does not have one yet.
 
 The step list is the plan. A step is active only while that query runs, and
-done only after it returns. Selecting the character opens this screen until
-a world is saved.
+done only after it returns. Try again continues from the step that stopped.
+Finished steps, and opening quests that were already written, are not run
+again. Selecting the character opens this screen until a world is saved.
+Leaving it drops that progress, because nothing is saved until the forge
+finishes.
 """
 
 import flet as ft
 
-from generator import FORGE_STEPS, GenerationError, forge_step_label, forge_world
+from generator import (
+    FORGE_STEPS,
+    ForgeWork,
+    GenerationError,
+    forge_step_label,
+    forge_world,
+)
 from ui.host import Host
 from ui.onboarding.parts import step_error
 from ui.theme import (
@@ -30,6 +39,7 @@ class ForgeScreen:
         self.active = -1
         self.done = -1
         self.error: str | None = None
+        self.work = ForgeWork()
 
     def build(self) -> ft.Control:
         session = self.host.session
@@ -98,7 +108,6 @@ class ForgeScreen:
             return
         self.generating = True
         self.error = None
-        self.done = -1
         self.host.refresh()
 
         async def on_step(index: int) -> None:
@@ -107,9 +116,13 @@ class ForgeScreen:
             self.host.refresh()
 
         try:
-            world = await forge_world(session.profile, on_step)
+            world = await forge_world(session.profile, on_step, self.work)
         except GenerationError as exc:
             self.error = str(exc)
+            if self.active >= 0:
+                resumed = self.work.resume_at()
+                self.active = resumed
+                self.done = resumed - 1
         else:
             session.world = world
             if not await self.host.save_session():

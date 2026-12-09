@@ -6,6 +6,7 @@ import pytest
 
 from generator import (
     ZONE_CASTS,
+    ForgeWork,
     GenerationError,
     QuestStub,
     WorldOutline,
@@ -13,6 +14,7 @@ from generator import (
     ZoneStub,
     _strict_schema,
     forge_step_label,
+    forge_world,
     generate_concepts,
     generate_outline,
     generate_quest,
@@ -370,6 +372,146 @@ def test_a_failed_opening_quest_stops_the_forge(
 
     with pytest.raises(GenerationError, match="did not answer"):
         asyncio.run(generate_world(profile))
+
+
+def test_a_retry_writes_only_the_opening_quest_that_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    counts = {"outline": 0, "first": 0, "second": 0}
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        text = body["text"]
+        assert isinstance(text, dict)
+        name = text["format"]["name"]
+        prompt = body["input"]
+        assert isinstance(prompt, str)
+        if name == "world_outline":
+            counts["outline"] += 1
+            return _answer(_two_opening_quests())
+        if name == "quest":
+            if "Second lesson" in prompt:
+                counts["second"] += 1
+                if counts["second"] < 3:
+                    raise GenerationError("Grok did not answer.")
+                return _answer(_quest_payload())
+            counts["first"] += 1
+            return _answer(_quest_payload())
+        raise AssertionError(name)
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    profile = _profile()
+    profile.gaps = _gaps("Hooks")
+    work = ForgeWork()
+    steps: list[int] = []
+
+    async def on_step(index: int) -> None:
+        steps.append(index)
+
+    with pytest.raises(GenerationError, match="did not answer"):
+        asyncio.run(forge_world(profile, on_step, work))
+
+    assert steps == [0, 1, 2, 3]
+    assert counts == {"outline": 1, "first": 1, "second": 2}
+    assert work.world is not None
+    assert work.world.title == "The crossing"
+    assert work.world.zones[0].questlines[0].written() is True
+    assert work.world.zones[0].questlines[1].written() is False
+
+    steps.clear()
+    world = asyncio.run(forge_world(profile, on_step, work))
+
+    assert steps == [3]
+    assert counts == {"outline": 1, "first": 1, "second": 3}
+    assert [quest.written() for quest in world.zones[0].questlines] == [True, True]
+
+
+def test_a_world_that_cannot_be_seated_is_named_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    counts = {"outline": 0, "quest": 0}
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        text = body["text"]
+        assert isinstance(text, dict)
+        name = text["format"]["name"]
+        if name == "world_outline":
+            counts["outline"] += 1
+            payload = _outline_payload(1)
+            if counts["outline"] == 1:
+                zones = payload["zones"]
+                assert isinstance(zones, list)
+                zone = zones[0]
+                assert isinstance(zone, dict)
+                quests = zone["questlines"]
+                assert isinstance(quests, list)
+                quest = quests[0]
+                assert isinstance(quest, dict)
+                quest["speakers"] = ["Nobody"]
+            return _answer(payload)
+        if name == "quest":
+            counts["quest"] += 1
+            return _answer(_quest_payload())
+        raise AssertionError(name)
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    profile = _profile()
+    profile.gaps = _gaps("Hooks")
+    work = ForgeWork()
+    steps: list[int] = []
+
+    async def on_step(index: int) -> None:
+        steps.append(index)
+
+    with pytest.raises(GenerationError, match="nobody"):
+        asyncio.run(forge_world(profile, on_step, work))
+
+    assert steps == [0, 1, 2]
+    assert counts == {"outline": 1, "quest": 0}
+    assert work.concepts == [["Hooks"]]
+    assert work.outline is None
+    assert work.world is None
+    assert work.resume_at() == 1
+
+    steps.clear()
+    world = asyncio.run(forge_world(profile, on_step, work))
+
+    assert steps == [1, 2, 3]
+    assert counts == {"outline": 2, "quest": 1}
+    assert world.zones[0].people[0] == "Mira"
+    assert world.zones[0].questlines[0].written() is True
+
+
+def _two_opening_quests() -> dict[str, object]:
+    return {
+        "title": "The crossing",
+        "zones": [
+            {
+                "id": "zone-0",
+                "name": "Zone 0",
+                "description": "A named zone.",
+                "min_level": 1,
+                "max_level": 2,
+                "questlines": [
+                    {
+                        "id": "quest-0",
+                        "title": "First lesson",
+                        "summary": "A named quest.",
+                        "speakers": ["Mira"],
+                    },
+                    {
+                        "id": "quest-1",
+                        "title": "Second lesson",
+                        "summary": "A named quest.",
+                        "speakers": ["Mira"],
+                    },
+                ],
+            }
+        ],
+    }
 
 
 def test_a_logged_failure_does_not_repeat_the_key(
