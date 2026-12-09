@@ -25,7 +25,7 @@ from ui.onboarding.parts import (
     step_footer,
     step_header,
 )
-from ui.theme import CONTAINER, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE_VARIANT
+from ui.theme import CONTAINER, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE_VARIANT, PRIMARY
 from ui.widgets import notice
 
 class GapEditor:
@@ -320,13 +320,7 @@ class LackScreen:
         if self._settled():
             middle.append(self.editor.build())
         else:
-            middle.append(
-                ft.Text(
-                    "Finding the skills you still need.",
-                    size=14,
-                    color=ON_SURFACE_VARIANT,
-                )
-            )
+            middle.append(self._loading())
         bottom: list[ft.Control] = [
             step_error(draft.error),
             step_footer(
@@ -352,6 +346,23 @@ class LackScreen:
                     ),
                 ),
                 ft.Column(spacing=8, controls=bottom),
+            ],
+        )
+
+    def _loading(self) -> ft.Control:
+        """Shown while the missing skills are still being proposed."""
+
+        return ft.Column(
+            spacing=12,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                ft.ProgressRing(width=28, height=28, stroke_width=3, color=PRIMARY),
+                ft.Text(
+                    "Finding the skills you still need.",
+                    size=14,
+                    color=ON_SURFACE_VARIANT,
+                    text_align=ft.TextAlign.CENTER,
+                ),
             ],
         )
 

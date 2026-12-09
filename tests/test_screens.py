@@ -529,6 +529,29 @@ def test_a_gap_call_is_dropped_when_the_goal_changes_mid_flight(
     assert "1. FastAPI" not in _texts(screen.build())
 
 
+def test_lack_shows_a_loading_state_while_gaps_are_proposed() -> None:
+    host = _Host()
+    host.draft.goal = "Python"
+    host.draft.proposing = True
+    screen = LackScreen(host)
+    built = screen.build()
+    texts = _texts(built)
+    assert "Finding the skills you still need." in texts
+    assert len(_controls(built, ft.ProgressRing)) == 1
+    assert "A skill that is not listed" not in texts
+    assert _next_button(built).disabled is True
+
+    host.draft.proposing = False
+    host.draft.gaps_for = "Python"
+    host.draft.gaps = [SkillGap(name="FastAPI")]
+    settled = screen.build()
+    settled_texts = _texts(settled)
+    assert "Finding the skills you still need." not in settled_texts
+    assert _controls(settled, ft.ProgressRing) == []
+    assert "1. FastAPI" in settled_texts
+    assert _next_button(settled).disabled is False
+
+
 def test_lack_next_needs_one_skill_and_saves_that_order() -> None:
     host = _Host()
     host.draft.skills = [KnownSkill(name="Python", level="strong")]
