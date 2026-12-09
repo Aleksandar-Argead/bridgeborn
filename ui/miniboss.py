@@ -43,8 +43,10 @@ class MinibossScreen:
         self.host = host
         self.zone_id = zone_id
         self.questline_id = questline_id
+        self._view: ft.Control | None = None
 
     def build(self) -> ft.Control:
+        self._view = None
         found = self._found()
         session = self.host.session
         if found is None or session is None:
@@ -103,20 +105,24 @@ class MinibossScreen:
                 feedback.value = "Not quite. Try another answer."
                 feedback.color = ERROR
                 feedback.visible = True
+                self._paint()
                 return
             solved.add(game.id)
             show_solved(game)
             if len(solved) != len(miniboss.games):
+                self._paint()
                 return
             saved = await self.clear()
             if not saved:
                 solved.remove(game.id)
                 reopen(game, "That win was not saved. Try the answer again.")
+                self._paint()
                 return
             status.value = "Cleared"
             status.visible = True
             leave.visible = False
             done.visible = True
+            self._paint()
 
         lines: list[ft.Control] = [
             ft.Row(
@@ -209,7 +215,7 @@ class MinibossScreen:
             if game.id in solved:
                 show_solved(game)
 
-        return self._frame(
+        view = self._frame(
             session,
             zone,
             questline,
@@ -217,6 +223,20 @@ class MinibossScreen:
             leave,
             done,
         )
+        self._view = view
+        return view
+
+    def _paint(self) -> None:
+        """Send the challenge to the screen.
+
+        The XP toast updates only the dialog. Flet counts that as this click's
+        update and will not repaint the challenge unless it is asked.
+        """
+
+        view = self._view
+        if view is None or not _on_page(view):
+            return
+        view.update()
 
     async def clear(self) -> bool:
         miniboss = self._miniboss()
@@ -453,6 +473,15 @@ class MinibossScreen:
                 )
             ]
         )
+
+
+def _on_page(control: ft.Control) -> bool:
+    current: ft.Control | None = control
+    while current is not None:
+        if isinstance(current, ft.Page):
+            return True
+        current = current.parent
+    return False
 
 
 def _choice_style(*, correct: bool) -> ft.ButtonStyle:

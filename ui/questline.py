@@ -208,7 +208,12 @@ class QuestlineScreen:
         if error:
             controls.append(ft.Text(error, size=14, color=ERROR, selectable=True))
         busy = self.writing or self.host.quest_is_writing(questline.id)
-        label = "Preparing…" if busy else "Begin"
+        if busy:
+            label = "Preparing…"
+        elif error:
+            label = "Try again"
+        else:
+            label = "Begin"
         controls.append(
             self._action(label, bind(self.write), emphasized=True, disabled=busy)
         )
