@@ -1,9 +1,10 @@
 """Regenerate a world that is already on screen.
 
-The forge and the preload stay as they are. These calls are opt-in from a
-debug button: world, zones, and quests name new content, and the existing
-preload writes the opening lessons. Lessons rewrites only lessons that were
-already written, so a quest the player never opened is still not paid for.
+These calls are opt-in from a debug button. World forges again, which writes
+the opening lessons before the world is saved. Zones and quests only rename,
+and the preload writes those opening lessons afterward. Lessons rewrites only
+lessons that were already written, so a quest the player never opened is still
+not paid for.
 """
 
 import logging
@@ -55,7 +56,7 @@ def confirm_regenerate(
                 controls=[
                     ft.Text(
                         "Level and XP stay. Progress that no longer matches is cleared.\n\n"
-                        "World — a new title, zones, and quests. Opening lessons follow.\n"
+                        "World — a new title, zones, quests, and the opening lessons.\n"
                         "Zones — new zones and quests. The title stays.\n"
                         "Quests — new quests in the current zones.\n"
                         "Lessons — rewrite lessons that are already written.",

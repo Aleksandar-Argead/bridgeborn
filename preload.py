@@ -1,10 +1,10 @@
 """Write quests before the player opens them.
 
-Level 1 starts as soon as a world exists: every unwritten quest in a zone
-whose band includes level 1. Level 2 starts once four quests are cleared, the
-same way, and does not wait for that zone to be enterable. Later quests stay
-lazy. Opening a quest joins the write already running instead of starting a
-second one.
+The forge writes level 1 before it returns. This still starts any level-1
+quest that was saved unwritten, which is what a renamed zone or quest list
+leaves behind. Level 2 starts once four quests are cleared, the same way, and
+does not wait for that zone to be enterable. Later quests stay lazy. Opening
+a quest joins the write already running instead of starting a second one.
 
 A wave yields once before the first call, so a navigation that is torn down
 immediately does not reach the model. Writes for one character run alongside

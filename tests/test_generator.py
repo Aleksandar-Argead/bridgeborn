@@ -287,6 +287,9 @@ def test_generation_logs_steps_and_keeps_the_key_out(
         if name == "world_outline":
             captured["input"] = body["input"]
             return _answer(_outline_payload(1))
+        if name == "quest":
+            captured["quest"] = body
+            return _answer(_quest_payload())
         raise GenerationError(f"refused {key}")
 
     monkeypatch.setenv("XAI_API_KEY", "secret-value")
@@ -302,6 +305,7 @@ def test_generation_logs_steps_and_keeps_the_key_out(
     assert [zone.skills for zone in world.zones] == [list(ROAD)]
     assert [zone.skill for zone in world.zones] == ["Hooks"]
     assert [zone.name for zone in world.zones] == ["Zone 0"]
+    assert world.zones[0].questlines[0].written() is True
     prompt = captured["input"]
     assert isinstance(prompt, str)
     assert "Zones, in order:\n1. Hooks, State, Effects, Routing" in prompt
@@ -312,8 +316,60 @@ def test_generation_logs_steps_and_keeps_the_key_out(
     assert "named concepts" not in text
     assert "grok concepts" not in text
     assert "named world 'The crossing'" in text
+    assert "forge step 4" in text
+    assert "writing 1 opening quests" in text
     assert "forge mapped 'The crossing': 1 zones, 1 quests" in text
     assert "grok world_outline attempt 1 ok" in text
+
+
+def test_forge_writes_only_the_opening_quests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"quest": 0}
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        text = body["text"]
+        assert isinstance(text, dict)
+        name = text["format"]["name"]
+        if name == "world_outline":
+            return _answer(_outline_payload(2))
+        if name == "quest":
+            calls["quest"] += 1
+            return _answer(_quest_payload())
+        raise AssertionError(name)
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    profile = _profile()
+    profile.gaps = _gaps("FastAPI", "React.js")
+
+    world = asyncio.run(generate_world(profile))
+
+    assert calls["quest"] == 1
+    assert world.zones[0].questlines[0].written() is True
+    assert world.zones[1].questlines[0].written() is False
+
+
+def test_a_failed_opening_quest_stops_the_forge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        text = body["text"]
+        assert isinstance(text, dict)
+        name = text["format"]["name"]
+        if name == "world_outline":
+            return _answer(_outline_payload(1))
+        raise GenerationError("Grok did not answer.")
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    profile = _profile()
+    profile.gaps = _gaps(*ROAD)
+
+    with pytest.raises(GenerationError, match="did not answer"):
+        asyncio.run(generate_world(profile))
 
 
 def test_a_logged_failure_does_not_repeat_the_key(

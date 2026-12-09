@@ -293,6 +293,7 @@ def test_forge_screen_carries_the_chosen_skills() -> None:
     assert not any("concept" in text.casefold() for text in texts)
     assert "Name 1 zone and the quests in each" in texts
     assert "Seat the prewritten cast and map the world" in texts
+    assert "Write the opening quests" in texts
 
 
 def test_quest_log_names_the_next_unfinished_zone() -> None:

@@ -110,7 +110,7 @@ def test_debug_dialog_names_each_layer_and_starts_it() -> None:
     choices = _choices(dialog)
     assert list(choices) == ["World", "Zones", "Quests", "Lessons", "Cancel"]
     copy = " ".join(_texts(dialog))
-    assert "Opening lessons follow" in copy
+    assert "opening lessons" in copy
     assert "The title stays" in copy
     assert "current zones" in copy
     assert "already written" in copy

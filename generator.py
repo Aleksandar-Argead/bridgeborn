@@ -4,13 +4,13 @@ The key is read from the environment, or from a local `.env`, at call time. It
 is never written into the session, the request body, or an error string.
 
 Forging groups the chosen skills into zones, then asks for those zones and
-their quest titles. Writing a quest is a separate call. Quests a level 1 player can enter are
-written as soon as the world exists, and level 2 quests start once four are
-cleared. Anything past that is written when the player opens it. A step is
-reported only when its query is about to run. A failed call raises
-`GenerationError` and does not invent a stand-in world. A response with no
-JSON, a refusal, a failed or incomplete status, or an empty skill list is
-that same failure.
+their quest titles. The quests a level 1 player can enter are written before
+the forge returns, so the first zone is ready to play. Later quests stay
+separate calls: level 2 starts once four are cleared, and anything past that
+is written when the player opens it. A step is reported only when its query
+is about to run. A failed call raises `GenerationError` and does not invent a
+stand-in world. A response with no JSON, a refusal, a failed or incomplete
+status, or an empty skill list is that same failure.
 
 Each step and each Grok call is logged. The API key is never written to a log
 line, including when a failure message would otherwise repeat it.
@@ -57,7 +57,7 @@ class GenerationError(Exception):
     """Grok could not return a valid world, or generation is not available."""
 
 
-FORGE_STEPS = 3
+FORGE_STEPS = 4
 CAST_SIZE = 10
 
 # Ten people per zone, in zone order. The model names quests. It does not name
@@ -125,6 +125,7 @@ def forge_step_label(profile: PlayerProfile, index: int) -> str:
         first,
         second,
         "Seat the prewritten cast and map the world",
+        "Write the opening quests",
     )
     return labels[index]
 
@@ -981,7 +982,7 @@ async def propose_gaps(profile: PlayerProfile) -> list[SkillGap]:
 
 
 async def generate_world(profile: PlayerProfile) -> World:
-    """Name a world. Lessons are not part of this call."""
+    """Name a world and write the quests a level 1 player can enter."""
 
     async def ignore(_: int) -> None:
         return None
@@ -989,13 +990,46 @@ async def generate_world(profile: PlayerProfile) -> World:
     return await forge_world(profile, ignore)
 
 
+async def write_opening_quests(profile: PlayerProfile, world: World) -> None:
+    """Write every quest a level 1 player can enter. Later zones stay unnamed.
+
+    The calls run together. The world is unchanged until every one of them
+    returns, so a failure leaves the named quests unwritten.
+    """
+
+    pending = [
+        (zone, quest)
+        for zone in world.zones
+        if zone.allows(1)
+        for quest in zone.questlines
+        if not quest.written()
+    ]
+    if not pending:
+        return
+    log.info("writing %s opening quests", len(pending))
+    written = await asyncio.gather(
+        *(generate_quest(profile, zone, quest) for zone, quest in pending)
+    )
+    by_zone: dict[str, dict[str, Questline]] = {}
+    for (zone, _), quest in zip(pending, written, strict=True):
+        by_zone.setdefault(zone.id, {})[quest.id] = quest
+    for zone in world.zones:
+        replacements = by_zone.get(zone.id)
+        if replacements is None:
+            continue
+        zone.questlines = [
+            replacements.get(quest.id, quest) for quest in zone.questlines
+        ]
+
+
 async def forge_world(
     profile: PlayerProfile, on_step: Callable[[int], Awaitable[None]]
 ) -> World:
-    """Run the naming queries, then map them into a world of unwritten quests.
+    """Name the world, then write the quests a level 1 player can enter.
 
     `on_step` is called with the index that is about to run. A query that never
     starts is never reported, so the screen does not mark work that did not happen.
+    A failed opening quest raises and does not return the named world.
     """
     log.info(
         "forge start: skills %s, domain %s, goal %s",
@@ -1014,6 +1048,9 @@ async def forge_world(
         await on_step(2)
         log.info("forge step 3: %s", forge_step_label(profile, 2))
         world = map_outline(outline, concepts)
+        await on_step(3)
+        log.info("forge step 4: %s", forge_step_label(profile, 3))
+        await write_opening_quests(profile, world)
     except GenerationError as exc:
         log.error("forge stopped: %s", exc)
         raise
