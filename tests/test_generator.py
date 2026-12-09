@@ -277,6 +277,7 @@ def test_gaps_are_parsed_without_leaking_the_key(
     instructions = body["instructions"]
     assert isinstance(instructions, str)
     assert "level strong" in instructions
+    assert body["reasoning"] == {"effort": "low"}
 
 
 @pytest.mark.parametrize(

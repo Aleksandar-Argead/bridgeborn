@@ -673,16 +673,18 @@ async def _complete(
     prompt: str,
     *,
     accept: Callable[[ModelT], None] | None = None,
+    reasoning: str | None = None,
 ) -> ModelT:
     """Ask Grok for one structured answer. One retry, then a visible error.
 
     `accept` rejects a parsed answer for that same retry. Callers that omit it
-    are unchanged.
+    are unchanged. `reasoning` sets `reasoning.effort` when the call should not
+    use the model's default. Omit it to leave that default in place.
     """
 
     key = _api_key()
     model_name = os.environ.get(XAI_MODEL_ENV, "").strip() or DEFAULT_MODEL
-    body = {
+    body: dict[str, object] = {
         "model": model_name,
         "instructions": instructions,
         "input": prompt,
@@ -695,15 +697,18 @@ async def _complete(
             }
         },
     }
+    if reasoning is not None:
+        body["reasoning"] = {"effort": reasoning}
     log.debug("grok prompt for %s (%s chars): %s", schema_name, len(prompt), prompt)
     last = "Grok did not return a usable answer."
     for attempt in range(1, 3):
         started = time.perf_counter()
         log.info(
-            "grok %s attempt %s, model %s",
+            "grok %s attempt %s, model %s, reasoning %s",
             schema_name,
             attempt,
             model_name,
+            reasoning or "default",
         )
         try:
             payload = await asyncio.to_thread(_post, key, body)
@@ -879,6 +884,10 @@ async def propose_gaps(profile: PlayerProfile) -> list[SkillGap]:
     The list may be longer or shorter than four. Ids that are not in
     skills.json, or that the player already has at level strong, are rejected
     and the call is retried once.
+
+    Reasoning stays at low. This is a catalog lookup, and the player edits the
+    list. grok-4.7 cannot turn reasoning off: `none` is a 400, so low is the
+    fastest effort that call accepts. Other calls keep the model's default.
     """
 
     forbidden = {
@@ -919,6 +928,7 @@ async def propose_gaps(profile: PlayerProfile) -> list[SkillGap]:
             f"Catalog of id and name:\n{catalog}"
         ),
         accept=lambda proposal: _reject_unusable_gaps(proposal, forbidden),
+        reasoning="low",
     )
     gaps = _gaps_from_ids(result.skill_ids)
     log.info("proposed gaps: %s", ", ".join(gap.name for gap in gaps) or "none")

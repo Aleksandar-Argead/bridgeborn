@@ -1,6 +1,6 @@
 # Work log
 
-Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D30.
+Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log a decision in the same commit that first carries it out, and end that commit with a `Decision: D1` trailer. Next id is D31.
 
 ## About your build
 
@@ -43,3 +43,4 @@ Decisions are one file each: `.worklog/D1.md`, `.worklog/D2.md`, and so on. Log 
 - [D27](D27.md). The four gaps are the four zones
 - [D28](D28.md). The road changes from the quest log, after a confirm sheet
 - [D29](D29.md). Skills share a zone, and more skills can open more zones
+- [D30](D30.md). The Lack asks Grok with low reasoning
