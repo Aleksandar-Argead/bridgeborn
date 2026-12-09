@@ -591,6 +591,59 @@ def test_a_cleared_zone_stays_open_when_an_earlier_zone_was_replaced() -> None:
     assert session.closed_reason("zone-high") == "Routing is outside your level."
 
 
+def test_an_overleveled_zone_stays_open() -> None:
+    session = _session()
+    world = session.world
+    assert world is not None
+    early = world.zones[0]
+    early.max_level = 2
+    world.zones.append(
+        Zone(
+            id="zone-next",
+            name="Effects",
+            description="Work after render.",
+            min_level=3,
+            max_level=4,
+            questlines=[
+                Questline(
+                    id="quest-effect",
+                    title="useEffect",
+                    summary="Run after render.",
+                    speakers=["Bea"],
+                )
+            ],
+        )
+    )
+    world.zones.append(
+        Zone(
+            id="zone-later",
+            name="Routing",
+            description="How a page is chosen.",
+            min_level=6,
+            max_level=7,
+            questlines=[
+                Questline(
+                    id="quest-route",
+                    title="Routes",
+                    summary="Match a path.",
+                    speakers=["Cal"],
+                )
+            ],
+        )
+    )
+    session.progress.xp = 400
+    session.progress.level = 5
+    session.progress.completed_questline_ids = [early.questlines[0].id, "quest-effect"]
+
+    assert session.closed_reason(early.id) is None
+    assert session.closed_reason("zone-next") is None
+    assert session.closed_reason("zone-later") == "Routing is outside your level."
+
+    session.progress.completed_questline_ids = []
+    assert session.closed_reason(early.id) is None
+    assert session.closed_reason("zone-next") == "Finish State to open Effects."
+
+
 def test_legacy_skills_match_the_graph_and_fill_experience() -> None:
     profile = PlayerProfile.model_validate(
         {

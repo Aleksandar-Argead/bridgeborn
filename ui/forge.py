@@ -42,7 +42,7 @@ TIP_SECONDS = 5
 FORGE_TIPS = (
     "Speak with a person in a zone before their quest will join your log.",
     "A lesson pays 10 XP. The miniboss that ends a quest pays 40.",
-    "A level comes every 100 XP. A zone stays shut outside its level band.",
+    "A level comes every 100 XP. You can return to a zone you have outgrown.",
     "Clear every quest in a zone before the next one on the road will open.",
     (
         "The opening quests are written while the realm is forged. "

@@ -76,7 +76,7 @@ def build_world(
             ft.Column(
                 spacing=16,
                 controls=[
-                    _zone_card(zone, progress.level, zone.id == active_id, session, on_open_zone)
+                    _zone_card(zone, zone.id == active_id, session, on_open_zone)
                     for zone in session.world.zones
                 ],
             )
@@ -216,7 +216,6 @@ def _segment_radius(index: int) -> ft.BorderRadius:
 
 def _zone_card(
     zone: Zone,
-    level: int,
     active: bool,
     session: Session,
     on_open_zone: OpenZone,
@@ -242,7 +241,7 @@ def _zone_card(
             font_family=MONO,
         )
     else:
-        header_right = _lock_chip(_lock_label(session, zone, level))
+        header_right = _lock_chip(_lock_label(session, zone))
 
     controls: list[ft.Control] = [
         ft.Row(
@@ -294,14 +293,12 @@ def _zone_card(
     )
 
 
-def _lock_label(session: Session, zone: Zone, level: int) -> str:
+def _lock_label(session: Session, zone: Zone) -> str:
     reason = session.closed_reason(zone.id) or ""
     if reason.startswith("Finish "):
         previous = reason.removeprefix("Finish ").split(" to open ", 1)[0]
         return f"Finish {previous}"
-    if level < zone.min_level:
-        return f"Requires Lv {zone.min_level}"
-    return f"Up to Lv {zone.max_level}"
+    return f"Requires Lv {zone.min_level}"
 
 
 def _lock_chip(label: str) -> ft.Control:

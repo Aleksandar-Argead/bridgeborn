@@ -26,7 +26,7 @@ Players enter skills they already know, each with a level, plus experience, a do
 - **Questline**: One focused concept inside a zone (e.g. "useState").
 - **Teaching Quest**: Pure text dialog with an NPC. Multiple per questline.
 - **Miniboss**: Final challenge of a questline. Contains one or more mini-games.
-- Player can freely enter any zone whose level range includes their current level.
+- Player can enter any zone at or above its minimum level, including one they have outgrown. A zone above their level stays shut. An uncleared zone still waits until the previous zone is cleared.
 
 ## MVP Scope (Do Not Exceed Without Asking)
 

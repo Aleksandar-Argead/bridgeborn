@@ -310,6 +310,13 @@ class Zone(Model):
         return self
 
     def allows(self, level: int) -> bool:
+        """True when `level` sits inside this band.
+
+        Entry is wider. `Session.closed_reason` still lets a player return
+        after they have passed `max_level`. Preload uses this check to decide
+        which quests belong to a level.
+        """
+
         return self.min_level <= level <= self.max_level
 
 
@@ -963,13 +970,15 @@ class Session(Model):
 
         A cleared zone stays enterable, even when an earlier zone was replaced
         and is no longer cleared. Sequential unlock applies only to a zone
-        that is not yet cleared: it opens when the previous zone is cleared,
-        and only while the player's level is inside the band. The first zone
-        has no previous gate. The level band still applies to a cleared zone.
+        that is not yet cleared: it opens when the previous zone is cleared.
+        The first zone has no previous gate. A zone below the player's level
+        stays shut, including one that is already cleared. Passing the top of
+        the band does not shut it, so a zone they have outgrown stays open.
         """
 
         world = self._require_world()
         completed = self.progress.completed_questline_ids
+        level = self.progress.level
         for index, zone in enumerate(world.zones):
             if zone.id != zone_id:
                 continue
@@ -977,7 +986,7 @@ class Session(Model):
                 previous = world.zones[index - 1]
                 if not zone_cleared(previous, completed):
                     return f"Finish {previous.name} to open {zone.name}."
-            if not zone.allows(self.progress.level):
+            if level < zone.min_level:
                 return f"{zone.name} is outside your level."
             return None
         raise KeyError(zone_id)

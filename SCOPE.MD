@@ -16,7 +16,7 @@ A mobile-first RPG where developers learn a new stack or domain by walking throu
 
 1. Player enters current skills, current domain, and goal.
 2. App generates a world of zones.
-3. Player roams zones whose level range matches their level.
+3. Player roams zones they have reached, and can return to ones they have outgrown.
 4. Inside a zone they pick a questline.
 5. They talk to NPCs (pure text dialog) to learn the topic step by step.
 6. They finish the questline by beating a miniboss (mini-game).
@@ -26,7 +26,7 @@ A mobile-first RPG where developers learn a new stack or domain by walking throu
 
 - **Zones** = major topics (e.g. Hooks, Components, State).
 - Each zone has a **level range** (e.g. Lv 1–4).
-- Player can freely enter any zone they meet the level requirement for.
+- Player can freely enter any zone at or above its minimum level, including one they have outgrown. A higher zone stays shut.
 - **Questline** = one focused topic inside a zone (e.g. useState).
 - A questline contains:
   - 2–3 teaching dialogs
@@ -61,7 +61,7 @@ A mobile-first RPG where developers learn a new stack or domain by walking throu
 - Each questline = 2–3 teaching dialogs + 1 miniboss.
 - One working mini-game first. More types only if the core loop is done and hackathon time remains.
 - Mobile-first layout.
-- Free roaming within level ranges.
+- Free roaming in reached zones, including ones the player has outgrown.
 - Pure text dialogs.
 - Local storage so the session stays stable across refresh and close.
 

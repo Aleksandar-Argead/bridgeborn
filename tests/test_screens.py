@@ -206,6 +206,29 @@ def test_world_map_offers_entry_only_inside_the_level_band() -> None:
     assert "0 / 100 XP" in texts
     assert texts.count("Enter Zone") == 1
     assert "Requires Lv 5" in texts
+    assert "Up to Lv" not in " ".join(texts)
+
+
+def test_world_map_still_offers_a_zone_the_player_has_outgrown() -> None:
+    session = _session()
+    assert session.world is not None
+    session.world.zones[0].max_level = 1
+    session.progress.xp = 100
+    session.progress.level = 2
+    texts = _texts(
+        build_world(
+            session,
+            None,
+            None,
+            False,
+            _noop,
+            _open_zone,
+            _noop,
+            _noop,
+        )
+    )
+    assert texts.count("Enter Zone") == 1
+    assert "Up to Lv 1" not in texts
 
 
 def test_zone_card_shows_the_skill_and_an_old_place_alone() -> None:
