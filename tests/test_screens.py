@@ -285,6 +285,47 @@ def test_a_forge_that_generates_nothing_stops_on_that_step(
     assert "Queued" in texts
 
 
+def test_try_again_continues_from_the_step_that_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = Session(
+        profile=PlayerProfile(
+            skills=["Python"],
+            domain="web APIs",
+            experience="three years",
+            goal="learn Go",
+            gaps=[SkillGap(name="Hooks")],
+        )
+    )
+    screen = ForgeScreen(_Host(session))  # type: ignore[arg-type]
+    seen: list[object] = []
+
+    async def forge(_profile: PlayerProfile, on_step, work=None) -> World:
+        seen.append(work)
+        if len(seen) == 1:
+            await on_step(0)
+            await on_step(1)
+            if work is not None:
+                work.concepts = [["Hooks"]]
+            raise GenerationError("Grok did not answer.")
+        assert screen.done == 0
+        assert screen.active == 1
+        assert screen.generating is True
+        await on_step(1)
+        raise GenerationError("still down")
+
+    monkeypatch.setattr("ui.forge.forge_world", forge)
+    asyncio.run(screen.generate())
+    assert screen.done == 0
+    assert screen.active == 1
+    asyncio.run(screen.generate())
+
+    assert seen[0] is seen[1]
+    assert screen.done == 0
+    assert screen.active == 1
+    assert "still down" in _texts(screen.build())
+
+
 def test_forge_screen_carries_the_chosen_skills() -> None:
     session = _session()
     session.profile.gaps = [
@@ -599,6 +640,29 @@ def test_a_gap_call_is_dropped_when_the_goal_changes_mid_flight(
     assert host.draft.gaps == []
     assert host.draft.error == "Grok did not answer."
     assert "1. FastAPI" not in _texts(screen.build())
+
+
+def test_lack_shows_a_loading_state_while_gaps_are_proposed() -> None:
+    host = _Host()
+    host.draft.goal = "Python"
+    host.draft.proposing = True
+    screen = LackScreen(host)
+    built = screen.build()
+    texts = _texts(built)
+    assert "Finding the skills you still need." in texts
+    assert len(_controls(built, ft.ProgressRing)) == 1
+    assert "A skill that is not listed" not in texts
+    assert _next_button(built).disabled is True
+
+    host.draft.proposing = False
+    host.draft.gaps_for = "Python"
+    host.draft.gaps = [SkillGap(name="FastAPI")]
+    settled = screen.build()
+    settled_texts = _texts(settled)
+    assert "Finding the skills you still need." not in settled_texts
+    assert _controls(settled, ft.ProgressRing) == []
+    assert "1. FastAPI" in settled_texts
+    assert _next_button(settled).disabled is False
 
 
 def test_lack_next_needs_one_skill_and_saves_that_order() -> None:
