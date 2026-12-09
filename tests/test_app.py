@@ -152,6 +152,63 @@ def test_the_goal_opens_the_lack() -> None:
     assert app.path() == "/onboarding/lack"
 
 
+def _back_button(control: ft.Control) -> ft.OutlinedButton:
+    found: list[ft.OutlinedButton] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, ft.OutlinedButton) and "Back" in _button_texts(node):
+            found.append(node)
+        content = getattr(node, "content", None)
+        if content is not None and content is not node:
+            walk(content)
+        for child in getattr(node, "controls", None) or []:
+            walk(child)
+
+    walk(control)
+    assert len(found) == 1
+    return found[0]
+
+
+def _button_texts(control: object) -> list[str]:
+    found: list[str] = []
+    value = getattr(control, "value", None)
+    if isinstance(value, str):
+        found.append(value)
+    content = getattr(control, "content", None)
+    if content is not None and content is not control:
+        found.extend(_button_texts(content))
+    for child in getattr(control, "controls", None) or []:
+        found.extend(_button_texts(child))
+    return found
+
+
+def test_skills_back_returns_to_the_character_list() -> None:
+    app, _ = _app()
+    asyncio.run(app.start())
+    assert isinstance(app.screen, LobbyScreen)
+    asyncio.run(app.screen.enter())
+    assert isinstance(app.screen, StackScreen)
+    assert _back_button(app.screen.build()).disabled is True
+    assert [view.route for view in app.page.views] == ["/", "/onboarding"]
+
+    asyncio.run(app.screen.save_profile("Ada", "Go", "services", "learn Rust"))
+    asyncio.run(app.go("/characters"))
+    assert isinstance(app.screen, CharactersScreen)
+    asyncio.run(app.screen.open_new())
+
+    assert isinstance(app.screen, StackScreen)
+    assert app.path() == "/onboarding"
+    assert [view.route for view in app.page.views] == [
+        "/",
+        "/characters",
+        "/onboarding",
+    ]
+    assert _back_button(app.screen.build()).disabled is False
+    asyncio.run(app.screen._back())
+    assert isinstance(app.screen, CharactersScreen)
+    assert app.path() == "/characters"
+
+
 def test_two_characters_keep_separate_worlds() -> None:
     app, preferences = _app()
     asyncio.run(app.start())

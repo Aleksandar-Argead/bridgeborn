@@ -66,7 +66,12 @@ class StackScreen:
             )
         bottom: list[ft.Control] = [
             step_error(draft.error),
-            step_footer(0, on_back=self._back, on_next=self._next),
+            step_footer(
+                0,
+                on_back=self._back,
+                on_next=self._next,
+                back_disabled=not self.host.roster.characters,
+            ),
         ]
         return ft.Column(
             expand=True,
@@ -173,7 +178,10 @@ class StackScreen:
         return remove
 
     async def _back(self) -> None:
-        return None
+        if not self.host.roster.characters:
+            return None
+        self.host.draft.error = None
+        await self.host.go("/characters")
 
     async def _next(self) -> None:
         if not self.host.draft.skills:

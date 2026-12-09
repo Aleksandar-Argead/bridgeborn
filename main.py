@@ -519,6 +519,11 @@ class Bridgeborn:
         }
         if path not in screens:
             return None
+        # A roster already exists, so this step was opened from the character
+        # list. Back — the footer, the system button, or the browser — returns
+        # there. A first character still sits on the lobby.
+        if self.roster.characters:
+            stack.append(("/characters", CharactersScreen(self, self.load_error), True))
         for route, screen in screens.items():
             stack.append((route, screen(self, self.load_error), True))
             if route == path:
