@@ -8,7 +8,9 @@ their quest titles. Writing a quest is a separate call. Quests a level 1 player 
 written as soon as the world exists, and level 2 quests start once four are
 cleared. Anything past that is written when the player opens it. A step is
 reported only when its query is about to run. A failed call raises
-`GenerationError` and does not invent a stand-in world.
+`GenerationError` and does not invent a stand-in world. A response with no
+JSON, a refusal, a failed or incomplete status, or an empty skill list is
+that same failure.
 
 Each step and each Grok call is logged. The API key is never written to a log
 line, including when a failure message would otherwise repeat it.
@@ -765,25 +767,14 @@ def _post(key: str, body: dict[str, object]) -> dict[str, object]:
 
 
 def _output_json(payload: dict[str, object]) -> dict[str, object]:
-    """The first JSON object in the response's text. The rest of the body is ignored."""
+    """The first JSON object in the response's text.
 
-    texts: list[str] = []
-    output = payload.get("output")
-    if isinstance(output, list):
-        for item in output:
-            if not isinstance(item, dict):
-                continue
-            content = item.get("content")
-            if not isinstance(content, list):
-                continue
-            for part in content:
-                if not isinstance(part, dict):
-                    continue
-                text = part.get("text")
-                if isinstance(text, str):
-                    texts.append(text)
-    if not texts and isinstance(payload.get("output_text"), str):
-        texts.append(payload["output_text"])
+    No text, a refusal, or a failed or incomplete response is an empty
+    generation. Text that is not a JSON object is the wrong shape. A usable
+    object is kept even when the status says the response was cut short.
+    """
+
+    texts, refused = _candidate_texts(payload)
     for text in texts:
         try:
             parsed = json.loads(text)
@@ -791,7 +782,56 @@ def _output_json(payload: dict[str, object]) -> dict[str, object]:
             continue
         if isinstance(parsed, dict):
             return parsed
-    raise GenerationError("Grok did not return the expected shape.")
+    raise GenerationError(_no_answer(payload, texts, refused))
+
+
+def _candidate_texts(payload: dict[str, object]) -> tuple[list[str], bool]:
+    """Message text, and whether the model refused. Reasoning is not an answer."""
+
+    texts: list[str] = []
+    refused = False
+    output = payload.get("output")
+    if isinstance(output, list):
+        for item in output:
+            if not isinstance(item, dict) or item.get("type") == "reasoning":
+                continue
+            if item.get("type") == "refusal":
+                refused = True
+            content = item.get("content")
+            if isinstance(content, str):
+                texts.append(content)
+                continue
+            if not isinstance(content, list):
+                continue
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "refusal":
+                    refused = True
+                    continue
+                text = part.get("text")
+                if isinstance(text, str):
+                    texts.append(text)
+    if not any(text.strip() for text in texts) and isinstance(
+        payload.get("output_text"), str
+    ):
+        texts.append(payload["output_text"])
+    return texts, refused
+
+
+def _no_answer(payload: dict[str, object], texts: list[str], refused: bool) -> str:
+    """Why this response cannot be used. Blank text is not a generated answer."""
+
+    if any(text.strip() for text in texts):
+        return "Grok did not return the expected shape."
+    if refused:
+        return "Grok refused to generate an answer."
+    status = payload.get("status")
+    if status == "failed":
+        return "Grok failed and did not generate an answer."
+    if status == "incomplete":
+        return "Grok stopped before it generated an answer."
+    return "Grok did not generate an answer."
 
 
 def _strict_schema(model: type[Model]) -> dict[str, object]:
@@ -842,14 +882,19 @@ def _safe(message: str, key: str) -> str:
 
 
 class GapProposal(Model):
-    """Skill ids the player still needs. Any length. Ids only, no names."""
+    """Skill ids the player still needs. Ids only, no names.
+
+    An empty list is not a proposal. The caller rejects it and retries.
+    """
 
     skill_ids: list[int]
 
 
 def _reject_unusable_gaps(proposal: GapProposal, forbidden: set[int]) -> None:
-    """A proposed id must exist, and must not be a skill they have at strong."""
+    """A proposal needs one real id, and none the player already has at strong."""
 
+    if not proposal.skill_ids:
+        raise GenerationError("Grok did not propose any skills.")
     known = {skill.id for skill in skill_graph()}
     for skill_id in proposal.skill_ids:
         if skill_id not in known:
@@ -876,9 +921,9 @@ def _gaps_from_ids(skill_ids: list[int]) -> list[SkillGap]:
 async def propose_gaps(profile: PlayerProfile) -> list[SkillGap]:
     """One Grok call for the skills this player still needs.
 
-    The list may be longer or shorter than four. Ids that are not in
-    skills.json, or that the player already has at level strong, are rejected
-    and the call is retried once.
+    The list may be longer or shorter than four, and it cannot be empty.
+    Ids that are not in skills.json, that the player already has at level
+    strong, or an empty list, are rejected and the call is retried once.
     """
 
     forbidden = {
@@ -906,10 +951,10 @@ async def propose_gaps(profile: PlayerProfile) -> list[SkillGap]:
         "gaps",
         (
             "Choose the skills this player still needs to learn. Return their "
-            "ids from the catalog and nothing else. The list may be longer or "
-            "shorter than four. Do not return an id that is not in the catalog. "
-            "Do not return a skill the player already has at level strong. "
-            "Do not invent skills."
+            "ids from the catalog and nothing else. Return at least one id. "
+            "The list may be longer or shorter than four. Do not return an id "
+            "that is not in the catalog. Do not return a skill the player "
+            "already has at level strong. Do not invent skills."
         ),
         (
             f"Goal: {profile.goal}.\n"

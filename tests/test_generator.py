@@ -98,6 +98,111 @@ def test_a_bad_first_answer_is_retried_once(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(outline.zones) == 4
 
 
+@pytest.mark.parametrize(
+    ("payload", "match"),
+    [
+        ({"output": []}, "did not generate"),
+        ({"output": [{"content": [{"text": "   "}]}]}, "did not generate"),
+        (
+            {"status": "incomplete", "output": [{"content": [{"text": ""}]}]},
+            "stopped before",
+        ),
+        ({"status": "failed", "output": []}, "failed and did not"),
+        (
+            {
+                "output": [
+                    {
+                        "content": [
+                            {
+                                "type": "refusal",
+                                "refusal": "cannot help with that request",
+                            }
+                        ]
+                    }
+                ]
+            },
+            "refused to generate",
+        ),
+    ],
+)
+def test_an_empty_generation_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], match: str
+) -> None:
+    calls = {"count": 0}
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        calls["count"] += 1
+        return payload
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    with pytest.raises(GenerationError, match=match) as caught:
+        asyncio.run(generate_outline(_profile(), ["Hooks"]))
+
+    assert calls["count"] == 2
+    assert "secret-value" not in str(caught.value)
+    assert "cannot help with that request" not in str(caught.value)
+
+
+def test_a_usable_answer_is_kept_when_the_status_is_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        payload = _answer(_outline_payload(1))
+        payload["status"] = "incomplete"
+        payload["output"].insert(0, {"type": "reasoning", "content": []})  # type: ignore[union-attr]
+        return payload
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    outline = asyncio.run(generate_outline(_profile(), ["Hooks"]))
+
+    assert outline.title == "The crossing"
+    assert len(outline.zones) == 1
+
+
+def test_output_text_is_the_answer_when_the_message_is_blank(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        return {
+            "output": [{"type": "message", "content": [{"text": ""}]}],
+            "output_text": json.dumps(_outline_payload(1)),
+        }
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    outline = asyncio.run(generate_outline(_profile(), ["Hooks"]))
+
+    assert len(outline.zones) == 1
+
+
+def test_an_empty_gap_list_is_retried_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = {"count": 0}
+
+    def post(_: str, body: dict[str, object]) -> dict[str, object]:
+        calls["count"] += 1
+        return _answer({"skill_ids": []})
+
+    monkeypatch.setenv("XAI_API_KEY", "secret-value")
+    monkeypatch.setattr("generator._load_env_file", lambda: None)
+    monkeypatch.setattr("generator._post", post)
+    profile = PlayerProfile(
+        skills=[KnownSkill(name="Python", level="strong")],
+        domain="web APIs",
+        experience="three years",
+        goal="ship APIs",
+    )
+    with pytest.raises(GenerationError, match="did not propose") as caught:
+        asyncio.run(propose_gaps(profile))
+
+    assert calls["count"] == 2
+    assert "secret-value" not in str(caught.value)
+
+
 def test_two_bad_answers_stop_without_a_stand_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

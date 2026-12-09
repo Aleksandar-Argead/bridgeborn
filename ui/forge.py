@@ -39,7 +39,14 @@ class ForgeScreen:
         profile = session.profile
         skill = profile.skill_names()[0]
         percent = 0 if self.active < 0 else int((self.done + 1) / FORGE_STEPS * 100)
-        badge = "Not started" if self.active < 0 else f"Forging · {percent}%"
+        if self.generating:
+            badge = f"Forging · {percent}%"
+        elif self.error:
+            badge = "Stopped"
+        elif self.active < 0:
+            badge = "Not started"
+        else:
+            badge = f"Forging · {percent}%"
         middle: list[ft.Control] = [
             ft.Text(
                 "WORLD GENERATION",
@@ -95,6 +102,7 @@ class ForgeScreen:
         self.host.refresh()
 
         async def on_step(index: int) -> None:
+            self.done = index - 1
             self.active = index
             self.host.refresh()
 
@@ -270,6 +278,12 @@ class ForgeScreen:
         )
 
     def _button(self) -> ft.Control:
+        if self.generating:
+            label = "Forging…"
+        elif self.error:
+            label = "Try again"
+        else:
+            label = "Generate world"
         return ft.Container(
             bgcolor=CONTAINER_LOW,
             padding=ft.Padding.symmetric(horizontal=16, vertical=12),
@@ -278,7 +292,7 @@ class ForgeScreen:
                 controls=[
                     ft.OutlinedButton(
                         content=ft.Text(
-                            "Forging…" if self.generating else "Generate world",
+                            label,
                             size=14,
                             weight=ft.FontWeight.W_600,
                             color=ON_SURFACE,

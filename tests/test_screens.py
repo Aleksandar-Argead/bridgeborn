@@ -247,6 +247,42 @@ def test_zone_card_shows_the_skill_and_an_old_place_alone() -> None:
     assert texts.count("Old Fen") == 1
 
 
+def test_a_forge_that_generates_nothing_stops_on_that_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = Session(
+        profile=PlayerProfile(
+            skills=["Python"],
+            domain="web APIs",
+            experience="three years",
+            goal="learn Go",
+            gaps=[SkillGap(name="Hooks")],
+        )
+    )
+
+    async def forge(_profile: PlayerProfile, on_step) -> World:
+        await on_step(0)
+        await on_step(1)
+        raise GenerationError("Grok did not generate an answer.")
+
+    monkeypatch.setattr("ui.forge.forge_world", forge)
+    screen = ForgeScreen(_Host(session))  # type: ignore[arg-type]
+    asyncio.run(screen.generate())
+    texts = _texts(screen.build())
+
+    assert screen.active == 1
+    assert screen.done == 0
+    assert screen.generating is False
+    assert session.world is None
+    assert "Grok did not generate an answer." in texts
+    assert "Stopped" in texts
+    assert "Done" in texts
+    assert "Try again" in texts
+    assert "Forging ·" not in texts
+    assert "Forging…" not in texts
+    assert "Queued" in texts
+
+
 def test_forge_screen_carries_the_chosen_skills() -> None:
     session = _session()
     session.profile.gaps = [
@@ -663,7 +699,8 @@ def test_unnamed_quest_info_offers_to_write_it() -> None:
     assert "useEffect" in texts
     assert "Run after render." in texts
     assert "Grok did not answer." in texts
-    assert "Begin" in texts
+    assert "Try again" in texts
+    assert "Begin" not in texts
     assert "Write this quest" not in texts
     assert "Lessons" not in texts
 
