@@ -200,6 +200,7 @@ def step_footer(
     on_next: Callable[[], Awaitable[None]],
     last: bool = False,
     next_disabled: bool = False,
+    back_disabled: bool | None = None,
 ) -> ft.Control:
     dots: list[ft.Control] = [
         ft.Container(
@@ -220,7 +221,7 @@ def step_footer(
                 ],
             ),
             height=44,
-            disabled=step == 0,
+            disabled=(step == 0) if back_disabled is None else back_disabled,
             style=ft.ButtonStyle(
                 color=ON_SURFACE,
                 side=ft.BorderSide(1, OUTLINE_VARIANT),
