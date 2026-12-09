@@ -292,6 +292,7 @@ class Bridgeborn:
         self._show(stack)
 
     def _show(self, stack: list[tuple[str, Screen, bool]]) -> None:
+        self._stop_screen()
         self._frames = []
         self.page.views.clear()
         for route, screen, imply_back in stack:
@@ -301,6 +302,13 @@ class Bridgeborn:
         self.page.update()
         self.consider_preload()
         self._start_screen()
+
+    def _stop_screen(self) -> None:
+        """Stop work the screen that was showing still has running, such as forge tips."""
+
+        stop = getattr(self.screen, "stop", None)
+        if stop is not None:
+            stop()
 
     def _start_screen(self) -> None:
         """A screen that loads on entry, such as the Lack, starts once it is showing."""

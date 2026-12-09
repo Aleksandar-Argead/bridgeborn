@@ -22,7 +22,7 @@ from models import (
 )
 from tests.test_models import _session
 from ui.dialog import DialogScreen
-from ui.forge import ForgeScreen
+from ui.forge import FORGE_TIPS, ForgeScreen
 from ui.host import Host, OnboardingDraft
 from ui.miniboss import MinibossScreen
 from ui.npc import NpcScreen
@@ -260,9 +260,11 @@ def test_a_forge_that_generates_nothing_stops_on_that_step(
         )
     )
 
-    async def forge(_profile: PlayerProfile, on_step) -> World:
+    async def forge(_profile: PlayerProfile, on_step, work=None) -> World:
         await on_step(0)
         await on_step(1)
+        if work is not None:
+            work.concepts = [["Hooks"]]
         raise GenerationError("Grok did not generate an answer.")
 
     monkeypatch.setattr("ui.forge.forge_world", forge)
@@ -294,6 +296,76 @@ def test_forge_screen_carries_the_chosen_skills() -> None:
     assert "Name 1 zone and the quests in each" in texts
     assert "Seat the prewritten cast and map the world" in texts
     assert "Write the opening quests" in texts
+
+
+def test_forge_screen_shows_one_loading_tip() -> None:
+    texts = _texts(ForgeScreen(_Host(_session())).build())  # type: ignore[arg-type]
+    shown = [tip for tip in FORGE_TIPS if tip in texts]
+    assert len(shown) == 1
+    assert texts.count("Tip") == 1
+    tip_at = texts.index("Tip")
+    assert texts[tip_at + 1] == shown[0]
+
+
+def test_forge_tips_rotate_when_the_interval_elapses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    screen = ForgeScreen(_Host(_session()))  # type: ignore[arg-type]
+    screen.build()
+    line = screen._tip_line
+    assert line is not None
+    first = screen.current_tip()
+    refreshes: list[str] = []
+
+    def refresh() -> None:
+        refreshes.append(screen.current_tip())
+        screen.stop()
+
+    screen.host.refresh = refresh  # type: ignore[method-assign]
+    monkeypatch.setattr("ui.forge.TIP_SECONDS", 0)
+    asyncio.run(screen.start())
+
+    assert refreshes == [screen.current_tip()]
+    assert screen.current_tip() != first
+    assert screen.current_tip() in FORGE_TIPS
+    assert line.value == screen.current_tip()
+
+
+def test_stopping_the_forge_screen_keeps_the_current_tip() -> None:
+    async def scenario() -> None:
+        screen = ForgeScreen(_Host(_session()))  # type: ignore[arg-type]
+        first = screen.current_tip()
+        task = asyncio.create_task(screen.start())
+        await asyncio.sleep(0)
+        screen.stop()
+        await asyncio.wait_for(task, timeout=1)
+        assert screen.current_tip() == first
+
+    asyncio.run(scenario())
+
+
+def test_one_pass_of_forge_tips_shows_each_line_once() -> None:
+    screen = ForgeScreen(_Host(_session()))  # type: ignore[arg-type]
+    seen = [screen.current_tip()]
+    for _ in range(len(FORGE_TIPS) - 1):
+        screen._advance_tip()
+        seen.append(screen.current_tip())
+    assert len(set(seen)) == len(FORGE_TIPS)
+
+
+def test_a_new_pass_of_forge_tips_does_not_open_on_the_line_just_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    screen = ForgeScreen(_Host(_session()))  # type: ignore[arg-type]
+    screen._order = [0, 1]
+    screen._cursor = 1
+
+    def shuffle(order: list[int]) -> None:
+        order[:] = [1, 0]
+
+    monkeypatch.setattr("ui.forge.random.shuffle", shuffle)
+    screen._advance_tip()
+    assert screen.current_tip() == FORGE_TIPS[0]
 
 
 def test_quest_log_names_the_next_unfinished_zone() -> None:

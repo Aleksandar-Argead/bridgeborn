@@ -274,6 +274,17 @@ def test_generate_without_a_key_stays_on_the_zones_screen(
     assert app.screen.done == -1
 
 
+def test_leaving_the_forge_screen_stops_its_tips() -> None:
+    app, _ = _app()
+    asyncio.run(app.start())
+    screen = ForgeScreen(app)  # type: ignore[arg-type]
+    stopped: list[bool] = []
+    screen.stop = lambda: stopped.append(True)  # type: ignore[method-assign]
+    app.screen = screen
+    asyncio.run(app.go("/"))
+    assert stopped == [True]
+
+
 def test_questline_loop_grants_xp_once_and_reloads() -> None:
     app, preferences = _app()
     asyncio.run(app.start())
