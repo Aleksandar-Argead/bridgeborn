@@ -867,6 +867,53 @@ def test_miniboss_uses_the_lesson_chrome() -> None:
     assert "Back to the quest" in review
 
 
+def test_an_answer_paints_the_miniboss_on_the_first_click(monkeypatch) -> None:
+    """The XP toast consumes the click's auto-update, so the screen must paint itself."""
+
+    session = _session()
+    assert session.world is not None
+    zone = session.world.zones[0]
+    quest = zone.questlines[0]
+    host: Host = _Host(session)  # type: ignore[assignment]
+    screen = MinibossScreen(host, zone.id, quest.id)
+    playing = screen.build()
+    session.accept_quest(quest.id)
+    session.complete_dialog("dialog-what")
+    session.complete_dialog("dialog-how")
+    painted: list[ft.Control] = []
+
+    def update(self: ft.Control) -> None:
+        painted.append(self)
+
+    monkeypatch.setattr(ft.Control, "update", update)
+    monkeypatch.setattr("ui.miniboss._on_page", lambda _control: True)
+
+    wrong = next(
+        button
+        for button in _controls(playing, ft.OutlinedButton)
+        if _texts(button) == ["useMemo"]
+    )
+    asyncio.run(wrong.on_click(None))  # type: ignore[arg-type]
+    assert painted == [playing]
+    assert "Not quite. Try another answer." in _texts(playing)
+
+    painted.clear()
+    right = next(
+        button
+        for button in _controls(playing, ft.OutlinedButton)
+        if _texts(button) == ["useState"]
+    )
+    asyncio.run(right.on_click(None))  # type: ignore[arg-type]
+    assert painted == [playing]
+    assert host.toasts == ["+40 XP"]
+    assert "useState keeps a value across renders." in _texts(playing)
+    assert right.disabled is True
+
+    painted.clear()
+    asyncio.run(right.on_click(None))  # type: ignore[arg-type]
+    assert painted == []
+
+
 def test_a_lesson_draws_code_apart_from_the_sentence() -> None:
     session = _session()
     assert session.world is not None
